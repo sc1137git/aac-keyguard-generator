@@ -14,7 +14,7 @@
       <h1>AAC Keyguard <span>導引板設計</span></h1>
     </div>
     <div class="exports">
-      <button id="svgBtn">下載 SVG</button>
+      <button id="svgBtn" disabled>下載 SVG</button>
       <button class="primary" id="stlBtn" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下載 STL
       </button>
@@ -127,9 +127,9 @@
               <option value="a1-mini">A1 mini · 180 × 180 mm</option>
             </select>
           </div>
-          <span id="fit" role="status">計算排版中…</span>
+          <span id="fit" role="status">等待上傳</span>
         </div>
-        <div class="canvas-toolbar">
+        <div class="canvas-toolbar" id="canvasToolbar" hidden>
           <div class="view-toggle" role="group" aria-label="預覽模式">
             <button id="sourceViewBtn">孔位編修</button>
             <button id="previewViewBtn">平面預覽</button>
@@ -138,23 +138,53 @@
           <div class="row">
             <input id="imageInput" type="file" accept="image/*" hidden>
             <button id="replaceImageBtn" class="upload">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>上傳 AAC 截圖
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>更換截圖
             </button>
           </div>
         </div>
         <div class="canvas-wrap" id="canvasWrap">
+          <button id="zoomBtn" aria-pressed="false" hidden>放大核對</button>
+          <div id="welcome">
+            <svg viewBox="0 0 128 94" fill="none" aria-hidden="true">
+              <rect x="6" y="6" width="116" height="82" rx="10" fill="white" stroke="#186e6c" stroke-width="3"/>
+              <rect x="16" y="16" width="96" height="12" rx="3" fill="#c3eae3"/>
+              <path d="M16 37h28v17H16zm34 0h28v17H50zm34 0h28v17H84zM16 60h28v17H16zm34 0h28v17H50zm34 0h28v17H84z" fill="#83c6bf"/>
+              <circle cx="107" cy="70" r="20" fill="#086e6b" stroke="white" stroke-width="3"/>
+              <path d="M107 80V61m-8 8 8-8 8 8" stroke="white" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+            </svg>
+            <h2>從溝通板截圖開始</h2>
+            <p>拖入或貼上完整的 iPad 截圖，自動辨識按鈕和工具列。</p>
+            <button class="primary" id="uploadBtn">上傳 AAC 截圖</button>
+            <button class="link" id="sampleBtn">試用 4 × 3 範例</button>
+          </div>
           <canvas id="editorCanvas" hidden aria-label="編輯螢幕孔位"></canvas>
           <img id="flatPreview" alt="板子正面投影" hidden>
-          <canvas id="modelCanvas" tabindex="0" aria-label="立體模型，拖曳旋轉，方向鍵旋轉，加減鍵縮放" ></canvas>
+          <canvas hidden id="modelCanvas" tabindex="0" aria-label="立體模型，拖曳旋轉，方向鍵旋轉，加減鍵縮放" ></canvas>
           <span class="badge" id="holeCount"></span>
-          <button id="resetView">重設視角</button>
+          <button id="resetView" hidden>重設視角</button>
           <div id="viewHint"></div>
           <div id="renderError" role="alert" hidden></div>
         </div>
         <div class="canvas-footer">
           <span>成品外尺寸 <strong id="outputSize">—</strong></span>
-          <span id="status" role="status">範例格線，可上傳截圖取代</span>
+          <span id="status" role="status">請保留完整螢幕範圍，避免孔位偏移</span>
         </div>
+        <div id="imageTools" hidden>
+          <label id="toolbarField" hidden>上方工具列
+            <select id="toolbarSelect">
+              <option value="long">整條長孔</option>
+              <option value="keys">各按鈕分孔</option>
+              <option value="none">不開孔</option>
+            </select>
+          </label>
+          <label class="check" id="dashedField" hidden><input type="checkbox" id="includeDashed" checked>虛線格開孔</label>
+          <label class="check"><input type="checkbox" id="mask">模擬遮板</label>
+          <label title="從螢幕右下角量起的圓弧半徑。0 表示不遮擋，試用前請核對按鈕是否仍可觸及。">右下遮擋半徑
+            <input id="corner_guard_mm" min="0" max="25" type="number" step="any" value="0"> mm
+          </label>
+          <button id="regionBtn">框選格線範圍</button>
+        </div>
+        <div class="warning" id="overlapWarning" hidden></div>
         <div class="warning" id="printWarning" hidden></div>
         <div id="assembly" hidden>
           <div class="row">
@@ -169,6 +199,7 @@
       <section class="panel tools">
         <div class="tools-title">
           <h2>孔位配置</h2>
+          <button class="link" id="templateBtn" disabled>下載 1:1 紙樣</button>
           <div class="row">
             <button id="autoDetectBtn" hidden>重新辨識</button>
             <button id="gridBtn">建立格線</button>
@@ -182,6 +213,7 @@
             <button id="selectModeBtn">調整</button>
             <button id="deleteModeBtn" class="danger">刪除</button>
           </div>
+          <label class="check"><input id="snapEnabled" type="checkbox" checked>吸附</label>
           <span id="selectedLabel">—</span>
           <div class="size-edit">
             <input aria-label="孔寬 mm" id="holeWidthInput" type="number" min="1" step="0.1" disabled> ×
@@ -197,7 +229,7 @@
   <dialog id="gridDialog">
     <form id="gridForm">
       <h2>建立規則格線</h2>
-      <p>依螢幕亮起範圍平均分配。建立後會取代原有孔位，可以復原。</p>
+      <p id="gridScope">依螢幕亮起範圍平均分配。建立後會取代原有孔位，可以復原。</p>
       <div class="pair">
         <label>欄數<input id="columns" type="number" min="1" max="24" value="4" required></label>
         <label>列數<input id="rows" type="number" min="1" max="24" value="3" required></label>

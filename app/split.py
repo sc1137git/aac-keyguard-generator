@@ -8,8 +8,10 @@ from shapely.affinity import affine_transform
 
 from .design import Design
 
-# Smallest dovetail depth, maximum depth, and wall left around the sockets (mm).
+# Dovetail depths and minimum retaining wall (mm).
 MIN_DEPTH, MAX_DEPTH, WALL = 1.2, 5.0, 0.8
+# Aim for four nominal 0.4 mm lines beside a seam or socket when space permits.
+PREFERRED_WALL = 1.6
 
 
 def _orient(shape, axis):
@@ -40,6 +42,11 @@ def _keys(plate, seam, depth, gap):
             # (sqrt(1 + 0.6²) + 0.6) * gap along the seam.
             inset = WALL + 1.77 * gap
             a, b = max(a, lo) + inset, min(b, hi) - inset
+            # On wide rails spend some of the spare width on both socket
+            # shoulders. Keep a 5 mm head, or the full available width on
+            # narrower rails where reducing the head could lose retention.
+            extra = min(PREFERRED_WALL - WALL, max(0, (b - a - 5) / 2))
+            a, b = a + extra, b - extra
             width = min(12, b - a)
             if width < 2 - 1e-6:
                 continue
@@ -60,9 +67,9 @@ def _keys(plate, seam, depth, gap):
     return keys
 
 
-def _seams(plates, low, high, blocked):
-    """Prefer continuous webs between openings, then cuts across fewer openings."""
-    edges = [(r.bounds[0], r.bounds[2]) for plate in plates for r in plate.interiors]
+def _seams(plate, low, high, blocked):
+    """Avoid slicing thin dividers lengthwise, then favor balanced pieces."""
+    edges = [(r.bounds[0], r.bounds[2]) for r in plate.interiors]
     starts = sorted(a for a, _ in edges)
     ends = sorted(b for _, b in edges)
     sides = sorted(starts + ends)
@@ -74,19 +81,23 @@ def _seams(plates, low, high, blocked):
     choices = {middle, low, high}
     for a, b in zip(stops, stops[1:]):
         choices.add((a + b) / 2)
-        if b - a > 2 * WALL:
-            choices.add(a + WALL)
-            choices.add(b - WALL)
+        for offset in (WALL, PREFERRED_WALL):
+            if b - a > 2 * offset:
+                choices.update((a + offset, b - offset))
 
     def rank(x):
-        near = bisect_left(sides, x + WALL - 1e-6) > bisect_right(sides, x - WALL + 1e-6)
+        # Cutting across an opening may be safer than leaving two long
+        # slivers. Keep tight positions as fallbacks for constrained beds.
+        i = bisect_left(sides, x)
+        clearance = min([PREFERRED_WALL] + [abs(x - s) for s in sides[max(0, i-1):i+1]])
+        off_center = abs(x - middle) > (high - low) / 4
         cuts = bisect_left(starts, x) - bisect_right(ends, x)
-        return near, cuts, abs(x - middle), x
+        return -round(clearance, 6), off_center, cuts, abs(x - middle), x
 
     return sorted(choices, key=rank)
 
 
-def _cuts(parts: list[Design], axis, limit, gap, reserved=()):
+def _cuts(parts: list[Design], axis, limit, gap, reserved=(), original=None):
     """Yield candidate cuts shared by all parts in this row or column."""
     plates = [_orient(part.plate, axis) for part in parts]
     tabs = [tab for part in parts for tab in part.tabs]
@@ -107,7 +118,10 @@ def _cuts(parts: list[Design], axis, limit, gap, reserved=()):
     if axis == 0 and parts[0].mount == "clips":
         lip = parts[0].req.clip_lip_mm
         blocked = [(a - lip, b + lip) for a, b in blocked]
-    for seam in _seams(plates, low, high, blocked):
+    # A previous seam may have turned openings into notches. Use all
+    # original opening edges for ranking, and each actual plate for keys.
+    reference = _orient(original, axis) if original is not None else plates[0]
+    for seam in _seams(reference, low, high, blocked):
         if any(a - WALL + 1e-6 < seam < b + WALL - 1e-6 for a, b in blocked):
             continue
         available = min(MAX_DEPTH, left + limit - seam, end - seam - gap - WALL)
@@ -187,7 +201,7 @@ def split_quarters(design, bed_width, bed_depth, bed_height, gap=0.2):
         if size[0] > 2 * x_limit - MIN_DEPTH or size[1] > 2 * y_limit - MIN_DEPTH:
             continue
         for columns, x, reserved in _cuts([design], 0, x_limit, gap):
-            for parts, y, _ in _cuts(columns, 1, y_limit, gap, reserved):
+            for parts, y, _ in _cuts(columns, 1, y_limit, gap, reserved, design.plate):
                 meshes = _meshes(parts, bed)
                 if meshes:
                     return meshes, [("x", x), ("y", y)]

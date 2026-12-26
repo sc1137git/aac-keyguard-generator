@@ -13,7 +13,8 @@ const mounts={
 };
 let mount='clips', presets={}, saved=[];
 let image=null, currentFile=null, holes=[], history=[];
-let mode='select', view='model', selectedIndex=-1, lastAddedIndex=-1;
+let started=false, gridRegion=null, groups=null, no3d=false;
+let mode='select', view='source', selectedIndex=-1, lastAddedIndex=-1;
 let dragStart=null, moveState=null, draftRect=null, snapGuides=[];
 let viewer=null, buffers=[], exploded=false, lastQuery='', renderTimer, request;
 let detecting=false, fileVersion=0;
@@ -24,6 +25,10 @@ const setStatus=text=>$('status').textContent=text;
 function readDesign(){
   // Even for presets, send the displayed values so case overrides and rotation are explicit.
   const data={preset:'custom',mount,printer:$('printer').value};
+  if(image&&$('corner_guard_mm').value!==''){
+    if(!$('corner_guard_mm').validity.valid)throw new Error('請將右下遮擋半徑設定在 0–25 mm');
+    data.corner_guard_mm=$('corner_guard_mm').valueAsNumber;
+  }
   if($('outer').checked)data.bezel_openings=$('bezel_openings').value;
   for(const input of fields){
     if(input.closest('[hidden]'))continue;
@@ -35,6 +40,39 @@ function readDesign(){
     data[input.id]=input.valueAsNumber;
   }
   return data;
+}
+
+// A screenshot gives us the orientation, but several iPads share a resolution.
+// Keep the chosen model and never overwrite a user's measured mounting positions.
+function matchOrientation(){
+  const {width_mm:w,height_mm:h}=screenSize();
+  if(!image||!presets[presetSelect.value]||optional.some(id=>$(id).value!==''))return false;
+  const ratio=image.naturalWidth/image.naturalHeight;
+  if((ratio-1)*(w-h)>=0||Math.abs(ratio*w/h-1)>.12)return false;
+  swapDimensions();
+  return true;
+}
+
+function updateImageHint(w,h){
+  const hint=$('aspectWarning');
+  hint.hidden=true;
+  if(!image||!(w>0&&h>0))return;
+  const x=image.naturalWidth,y=image.naturalHeight;
+  const matches=Array.from(presetSelect.options).filter(option=>{
+    const p=presets[option.value];
+    return p&&p.pixels[0]===Math.max(x,y)&&p.pixels[1]===Math.min(x,y);
+  });
+  const notes=[];
+  if((x-y)*(w-h)<0){
+    notes.push('截圖與裝置方向不同，請按「交換寬高」並核對螢幕位置。');
+  }else if(Math.abs(x/y/(w/h)-1)>=.02){
+    notes.push('截圖與螢幕比例不同，請確認使用全螢幕截圖，並核對亮起範圍。');
+  }
+  if(matches.length&&Math.abs(presets[matches[0].value].width_mm-Math.max(w,h))>.1){
+    notes.push(`若為原始截圖，${x} × ${y} px 可能來自 ${matches.map(o=>o.text).join('、')}，請確認裝置尺寸。`);
+  }
+  hint.textContent=notes.join(' ');
+  hint.hidden=!notes.length;
 }
 
 function syncControls(){
@@ -51,7 +89,7 @@ function syncControls(){
   $('diameterField').hidden=$('bezel_openings').value==='none';
   $('svgBtn').title=clips?'立體側扣僅能下載 STL':'下載平面切割圖';
   const {width_mm:w,height_mm:h}=screenSize();
-  $('aspectWarning').hidden=!image||Math.abs(image.naturalWidth/image.naturalHeight/(w/h)-1)<.02;
+  updateImageHint(w,h);
   if(!image&&w>0&&h>0){
     const scale=1800/Math.max(w,h);
     canvas.width=Math.round(scale*w);
@@ -97,6 +135,7 @@ function listProfiles(){
 $('saveDevice').onclick=async()=>{
   try{
     const data=readDesign();
+    delete data.corner_guard_mm;
     await post('/api/preview',{...data,holes:[]});
     const name=prompt('裝置名稱（僅存在這個瀏覽器，不含截圖和孔位）');
     if(!name?.trim())return;
@@ -110,15 +149,26 @@ $('saveDevice').onclick=async()=>{
     setStatus('裝置已儲存在此瀏覽器');
   }catch(error){alert('無法儲存裝置。'+error.message);}
 };
-$('rotate').onclick=()=>{
+function swapDimensions(){
+  // Rotate clockwise into portrait and back anticlockwise. One old margin
+  // becomes the opposite edge when the screen is off-centre.
+  const {width_mm:w,height_mm:h}=screenSize();
+  const clockwise=w>=h;
+  const opposite=clockwise?'screen_top_mm':'screen_left_mm';
+  const span=clockwise?$('outer_height_mm').valueAsNumber-h:$('outer_width_mm').valueAsNumber-w;
+  const margin=$(opposite).valueAsNumber;
+  if(Number.isFinite(span)&&margin>=0&&margin<=span)$(opposite).value=mm(span-margin);
   for(const [a,b] of [['width_mm','height_mm'],['outer_width_mm','outer_height_mm'],['screen_left_mm','screen_top_mm']]){
     [$(a).value,$(b).value]=[$(b).value,$(a).value];
   }
   const bezel=$('bezel_openings');
   if(bezel.value!=='none')bezel.value=bezel.value==='sides'?'ends':'sides';
   $('mount_top_mm').value=$('mount_bottom_mm').value='';
+}
+$('rotate').onclick=()=>{
+  swapDimensions();
   syncControls();
-  setStatus('已交換寬高，請確認孔位與固定位置');
+  setStatus('已交換寬高，請確認螢幕邊距、孔位與固定位置');
 };
 presetSelect.onchange=applyPreset;
 $('printer').onchange=syncControls;
@@ -168,6 +218,7 @@ function updateModel(){
     viewer??=createViewer($('modelCanvas'));
     viewer.setParts(buffers,exploded);
   }catch(error){
+    no3d=true;
     $('modelViewBtn').disabled=true;
     $('explode').disabled=true;
     setStatus(error.message);
@@ -193,10 +244,14 @@ function showPrint(data,printer){
 }
 
 // Debounce geometry updates and discard superseded results after rapid edits or device changes.
+function outputDesign(){
+  return {...readDesign(),holes:holes.map(({x,y,w,h})=>({x,y,w,h}))};
+}
+
 function schedulePrint(){
   if(dragStart||moveState)return;
   let body;
-  try{body={...readDesign(),holes};}
+  try{body=outputDesign();}
   catch(error){
     lastQuery='';
     clearTimeout(renderTimer);
@@ -211,12 +266,13 @@ function schedulePrint(){
   clearTimeout(renderTimer);
   $('renderError').hidden=true;
   $('renderError').textContent='';
-  $('assembly').hidden=true;
+  // Keep the previous rows in place until the result arrives. Removing them
+  // between taps resizes the editor under the user's finger.
+  $('explode').disabled=true;
   $('stlBtn').disabled=true;
   $('svgBtn').disabled=true;
   $('fit').textContent='計算排版中…';
   $('fit').classList.remove('problem');
-  warn('');
   const controller=new AbortController();
   request=controller;
   const signal=controller.signal;
@@ -239,11 +295,13 @@ function schedulePrint(){
 }
 
 function setView(next){
+  if(!holes.length||detecting)next='source';
   view=next;
   for(const [key,id] of [['source','editorCanvas'],['model','modelCanvas'],['preview','flatPreview']]){
     $(key+'ViewBtn').setAttribute('aria-pressed',key===next);
     $(id).hidden=key!==next;
   }
+  if(next!=='source'&&canvasWrap.classList.contains('enlarged'))toggleZoom();
   $('resetView').hidden=next!=='model';
   $('viewHint').textContent=next==='model'?'拖曳旋轉 · 滾輪或雙指縮放':
     next==='preview'?'正面投影 · 側扣背勾請至 3D 預覽確認':'亮起區域 · 拖曳編修孔位';
@@ -260,7 +318,38 @@ $('explode').onclick=()=>{
 };
 for(const key of ['source','preview','model'])$(key+'ViewBtn').onclick=()=>setView(key);
 
+function toggleZoom(){
+  const on=canvasWrap.classList.toggle('enlarged');
+  $('zoomBtn').textContent=on?'縮回畫布':'放大核對';
+  $('zoomBtn').setAttribute('aria-pressed',on);
+}
+$('zoomBtn').onclick=toggleZoom;
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&canvasWrap.classList.contains('enlarged')&&!$('gridDialog').open)toggleZoom();
+});
+$('corner_guard_mm').oninput=draw;
+
 function draw(){
+  if(!dragStart&&!moveState)updateOverlapWarning();
+  const empty=!holes.length;
+  if(empty&&view!=='source'){setView('source');return;}
+  $('welcome').hidden=started;
+  $('canvasToolbar').hidden=!started;
+  canvas.hidden=!started||view!=='source';
+  $('viewHint').hidden=$('holeCount').hidden=!started;
+  $('zoomBtn').hidden=!started||view!=='source';
+  $('imageTools').hidden=!image||detecting||view!=='source';
+  $('toolbarField').hidden=!groups?.toolbar.length;
+  $('dashedField').hidden=!groups?.dashed.length;
+  if(groups){
+    $('toolbarSelect').value=groups.type;
+    $('toolbarSelect').querySelector('[value="keys"]').hidden=groups.toolbar.length<2;
+    $('includeDashed').checked=groups.includeDashed;
+  }
+  $('modelViewBtn').disabled=empty||detecting||no3d;
+  $('previewViewBtn').disabled=empty||detecting;
+  $('templateBtn').disabled=empty||detecting;
+  $('sampleBtn').disabled=detecting;
   $('holeCount').textContent=holes.length+' 個孔';
   $('undoBtn').disabled=!history.length||detecting;
   $('clearBtn').disabled=!holes.length||detecting;
@@ -268,11 +357,39 @@ function draw(){
   if(view==='source'){
     ctx.clearRect(0,0,canvas.width,canvas.height);
     if(image)ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    holes.forEach((h,i)=>drawHoleOverlay(h,i));
+    if(image&&$('mask').checked&&!empty){
+      // Cut the windows out of the mask and put the source image behind it.
+      ctx.fillStyle='#213c48';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      for(const h of holes)ctx.clearRect(h.x*canvas.width,h.y*canvas.height,h.w*canvas.width,h.h*canvas.height);
+      ctx.globalCompositeOperation='destination-over';
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      ctx.globalCompositeOperation='source-over';
+    }else holes.forEach((h,i)=>drawHoleOverlay(h,i));
+    const r=$('corner_guard_mm').valueAsNumber, size=screenSize();
+    if(image&&r>0&&r<=25&&size.width_mm>0&&size.height_mm>0){
+      ctx.fillStyle='#213c48';
+      ctx.beginPath();
+      ctx.moveTo(canvas.width,canvas.height);
+      ctx.ellipse(canvas.width,canvas.height,r*canvas.width/size.width_mm,r*canvas.height/size.height_mm,
+                  0,Math.PI,Math.PI*1.5);
+      ctx.fill();
+    }
     if(draftRect)drawDraft(draftRect);
     drawSnapGuides();
   }
-  if(!detecting)schedulePrint();
+  if(empty||detecting){
+    lastQuery='';
+    clearTimeout(renderTimer);
+    request?.abort();
+    $('fit').classList.remove('problem');
+    $('fit').textContent=detecting?'等待辨識…':started?'尚無孔位':'等待上傳';
+    $('outputSize').textContent='—';
+    $('assembly').hidden=$('renderError').hidden=true;
+    $('svgBtn').disabled=$('stlBtn').disabled=true;
+    $('stlBtn').lastChild.textContent='下載 STL';
+    warn('');
+  }else schedulePrint();
 }
 function drawHoleOverlay(h,i){
   const x=h.x*canvas.width;
@@ -341,12 +458,14 @@ function point(evt){
 }
 
 function pushHistory(){
-  history.push({holes:structuredClone(holes),selectedIndex,lastAddedIndex});
+  history.push(structuredClone({holes,selectedIndex,lastAddedIndex,groups}));
   if(history.length>80)history.shift();
 }
 
 function restoreState(state){
   holes=state.holes;
+  groups=state.groups;
+  setStatus('已復原孔位');
   selectedIndex=state.selectedIndex;
   lastAddedIndex=state.lastAddedIndex;
   updateSelectedEditor();
@@ -369,13 +488,44 @@ function clampHole(h){
   return h;
 }
 
+function touching(a,b){
+  const eps=1e-9;
+  return a.x<=b.x+b.w+eps&&b.x<=a.x+a.w+eps&&a.y<=b.y+b.h+eps&&b.y<=a.y+a.h+eps;
+}
+
+function updateOverlapWarning(){
+  const warning=$('overlapWarning');
+  if(!warning)return;
+  for(let i=0;i<holes.length;i++){
+    for(let j=i+1;j<holes.length;j++){
+      if(touching(holes[i],holes[j])){
+        warning.textContent=`第 ${i+1}、${j+1} 孔相接或重疊，匯出時可能合併。若需保留隔板，請縮小或移動孔位。`;
+        warning.hidden=false;
+        return;
+      }
+    }
+  }
+  warning.hidden=true;
+}
+
 function snapThreshold(){
   const r=canvas.getBoundingClientRect();
-  return {x:9/Math.max(r.width,1),y:9/Math.max(r.height,1)};
+  const {width_mm:w,height_mm:h}=screenSize();
+  // A fixed pixel distance can span several millimetres on a small tablet.
+  return {x:Math.min(6/r.width,.7/w),y:Math.min(6/r.height,.7/h)};
+}
+
+function safeSnap(raw,snapped,skipIndex=-1){
+  const candidate=clampHole(snapped);
+  if(snapGuides.length&&holes.some((hole,i)=>i!==skipIndex&&touching(candidate,hole))){
+    snapGuides=[];
+    return clampHole(raw);
+  }
+  return candidate;
 }
 
 function buildSnapTargets(skipIndex=-1){
-  const xs=[0,1],ys=[0,1];
+  const xs=[],ys=[];
   holes.forEach((h,i)=>{
     if(i===skipIndex)return;
     xs.push(h.x,h.x+h.w,h.x+h.w/2);
@@ -395,6 +545,8 @@ function nearest(value,targets,threshold){
 }
 
 function snapDrawRect(rect){
+  snapGuides=[];
+  if($('snapEnabled')?.checked===false)return clampHole(rect);
   const targets=buildSnapTargets();
   const t=snapThreshold();
   let left=rect.x,right=rect.x+rect.w,top=rect.y,bottom=rect.y+rect.h;
@@ -402,15 +554,16 @@ function snapDrawRect(rect){
   const r=nearest(right,targets.xs,t.x);
   const tt=nearest(top,targets.ys,t.y);
   const b=nearest(bottom,targets.ys,t.y);
-  snapGuides=[];
   if(l!==null){left=l;snapGuides.push({type:'v',pos:l});}
   if(r!==null&&r>left+.002){right=r;snapGuides.push({type:'v',pos:r});}
   if(tt!==null){top=tt;snapGuides.push({type:'h',pos:tt});}
   if(b!==null&&b>top+.002){bottom=b;snapGuides.push({type:'h',pos:b});}
-  return clampHole({x:left,y:top,w:right-left,h:bottom-top});
+  return safeSnap(rect,{x:left,y:top,w:right-left,h:bottom-top});
 }
 
 function snapMoveRect(rect,skipIndex){
+  snapGuides=[];
+  if($('snapEnabled')?.checked===false)return clampHole(rect);
   const targets=buildSnapTargets(skipIndex);
   const t=snapThreshold();
   const xEdges=[
@@ -433,22 +586,25 @@ function snapMoveRect(rect,skipIndex){
     const d=Math.abs(edge.value-target);
     if(d<=bestYDist){bestYDist=d;bestY={target,offset:edge.offset};}
   }));
-  snapGuides=[];
   let x=rect.x,y=rect.y;
   if(bestX){x=bestX.target-bestX.offset;snapGuides.push({type:'v',pos:bestX.target});}
   if(bestY){y=bestY.target-bestY.offset;snapGuides.push({type:'h',pos:bestY.target});}
-  return clampHole({x,y,w:rect.w,h:rect.h});
+  return safeSnap(rect,{x,y,w:rect.w,h:rect.h},skipIndex);
 }
 
 function setMode(next){
   mode=next;
+  $('regionBtn').textContent=mode==='region'?'取消框選':'框選格線範圍';
+  $('regionBtn').setAttribute('aria-pressed',mode==='region');
+  if(view==='source')$('viewHint').textContent=mode==='region'?'拖曳框住按鈕區，框外孔位將保留':'亮起區域 · 拖曳編修孔位';
   ['draw','select','delete'].forEach(m=>{
     const id=m==='draw'?'drawModeBtn':m==='select'?'selectModeBtn':'deleteModeBtn';
     document.getElementById(id).classList.toggle('active',m===next);
   });
   const hints={
-    draw:'拖曳新增孔位。接近既有孔位的邊緣或中心時會出現藍色對齊線並自動吸附。',
-    select:'點孔位可調整大小；拖曳孔位時也會自動對齊。',
+    draw:'拖曳新增孔位。啟用吸附後，藍線會標示對齊的邊緣或中心。',
+    select:'點選孔位可調整大小。拖曳移動時，可關閉吸附以微調位置。',
+    region:'拖曳框住整個按鈕區，再輸入欄數和列數。框外孔位將保留。',
     delete:'直接點選不要的孔位即可刪除。'
   };
   document.getElementById('toolHint').textContent=hints[next];
@@ -480,7 +636,7 @@ function resizeSelected(widthMm,heightMm){
   const nw=Math.max(1,widthMm)/p.width_mm;
   const nh=Math.max(1,heightMm)/p.height_mm;
   const cx=h.x+h.w/2,cy=h.y+h.h/2;
-  holes[selectedIndex]=clampHole({x:cx-nw/2,y:cy-nh/2,w:nw,h:nh});
+  holes[selectedIndex]=clampHole({...h,x:cx-nw/2,y:cy-nh/2,w:nw,h:nh});
   lastAddedIndex=selectedIndex;
   updateSelectedEditor();
   draw();
@@ -488,9 +644,47 @@ function resizeSelected(widthMm,heightMm){
 
 function openImagePicker(){imageInput.click();}
 
+function groupedHoles(kind, boxes){
+  return boxes.map(box=>({...box,kind}));
+}
+
+function changeGroup(kind, boxes){
+  pushHistory();
+  holes=holes.filter(h=>h.kind!==kind);
+  const add=groupedHoles(kind,boxes);
+  if(kind==='toolbar')holes.unshift(...add);
+  else holes.push(...add);
+  selectedIndex=lastAddedIndex=-1;
+  updateSelectedEditor();
+  setStatus('已調整開孔，請核對位置');
+}
+
+$('toolbarSelect').onchange=()=>{
+  if(!groups)return;
+  const type=$('toolbarSelect').value;
+  let boxes=groups.toolbar;
+  if(type==='none')boxes=[];
+  if(type==='long'&&boxes.length>1){
+    const x=Math.min(...boxes.map(b=>b.x)),y=Math.min(...boxes.map(b=>b.y));
+    boxes=[{x,y,w:Math.max(...boxes.map(b=>b.x+b.w))-x,h:Math.max(...boxes.map(b=>b.y+b.h))-y}];
+  }
+  changeGroup('toolbar',boxes);
+  groups.type=type;
+  draw();
+};
+$('includeDashed').onchange=()=>{
+  if(!groups)return;
+  const include=$('includeDashed').checked;
+  changeGroup('dashed',include?groups.dashed:[]);
+  groups.includeDashed=include;
+  draw();
+};
+$('mask').onchange=draw;
+
 async function runAutoDetection(file,manual=false){
   const version=++fileVersion;
   detecting=true;
+  setView('source');
   setStatus('自動辨識中…');
   autoDetectBtn.disabled=true;
   request?.abort();
@@ -510,16 +704,24 @@ async function runAutoDetection(file,manual=false){
     const result=await response.json();
     if(version!==fileVersion)return;
     if(!result.holes?.length){
-      setStatus('未找到格線，可手動新增孔位');
+      setStatus('未找到按鈕，請框選格線範圍或手動新增');
       setMode('draw');
       return;
     }
     if(manual)pushHistory();
-    holes=result.holes;
+    const {toolbar_holes:nt=0,dashed_holes:nd=0}=result.info||{};
+    const end=result.holes.length-nd;
+    groups={toolbar:result.holes.slice(0,nt),dashed:result.holes.slice(end),
+      type:nt>1?'keys':'long',includeDashed:true};
+    holes=[...groupedHoles('toolbar',groups.toolbar),...result.holes.slice(nt,end),
+           ...groupedHoles('dashed',groups.dashed)];
     selectedIndex=0;
     lastAddedIndex=-1;
     setMode('select');
-    setStatus('自動辨識 '+holes.length+' 孔，請核對位置');
+    const summary=[(end-nt)+' 個按鈕'];
+    if(nt)summary.push(nt===1&&holes[0].w>.6?'上方 1 個長孔':'上方 '+nt+' 孔');
+    if(nd)summary.push(nd+' 個虛線格');
+    setStatus(summary.join(' ＋ ')+'，請核對位置');
   }catch(error){
     if(version===fileVersion){
       setStatus('自動辨識失敗，可手動新增孔位');
@@ -539,6 +741,10 @@ async function loadImageFile(file){
     return;
   }
   const version=++fileVersion;
+  detecting=true;
+  autoDetectBtn.disabled=true;
+  setStatus('讀取圖片中…');
+  draw();
   const img=new Image();
   img.src=URL.createObjectURL(file);
   try{
@@ -546,12 +752,18 @@ async function loadImageFile(file){
     if(version!==fileVersion)return;
     currentFile=file;
     image=img;
+    started=true;
+    groups=gridRegion=null;
+    $('mask').checked=false;
+    $('corner_guard_mm').value=0;
+    matchOrientation();
     holes=[];
     history=[];
     selectedIndex=lastAddedIndex=-1;
     autoDetectBtn.hidden=false;
-    canvas.width=img.naturalWidth;
-    canvas.height=img.naturalHeight;
+    const scale=Math.max(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+    canvas.width=Math.round(img.naturalWidth*scale);
+    canvas.height=Math.round(img.naturalHeight*scale);
     setView('source');
     setMode('select');
     syncControls();
@@ -559,7 +771,7 @@ async function loadImageFile(file){
   }catch(error){
     if(version===fileVersion){
       autoDetectBtn.disabled=detecting=false;
-      setStatus('無法讀取圖片，請改用 PNG 或 JPG');
+      setStatus('未載入新圖片，請改用 PNG 或 JPG');
       syncControls();
     }
   }finally{URL.revokeObjectURL(img.src);}
@@ -567,7 +779,7 @@ async function loadImageFile(file){
 canvas.addEventListener('pointerdown',e=>{
   if(detecting||!e.isPrimary||view!=='source')return;
   const p=point(e);
-  if(mode==='draw'){
+  if(mode==='draw'||mode==='region'){
     dragStart=p;
     draftRect={x:p.x,y:p.y,w:0,h:0};
     canvas.setPointerCapture(e.pointerId);
@@ -577,7 +789,10 @@ canvas.addEventListener('pointerdown',e=>{
   if(mode==='delete'){
     if(idx<0)return;
     pushHistory();
-    holes.splice(idx,1);
+    const [removed]=holes.splice(idx,1);
+    if(groups&&removed.kind==='toolbar'&&!holes.some(h=>h.kind==='toolbar'))groups.type='none';
+    if(groups&&removed.kind==='dashed'&&!holes.some(h=>h.kind==='dashed'))groups.includeDashed=false;
+    setStatus('已刪除孔位，可復原');
     selectedIndex=-1;
     lastAddedIndex=-1;
     updateSelectedEditor();
@@ -599,32 +814,33 @@ canvas.addEventListener('pointerdown',e=>{
 canvas.addEventListener('pointermove',e=>{
   if(detecting||!e.isPrimary||view!=='source')return;
   const p=point(e);
-  if(mode==='draw'&&dragStart){
+  if((mode==='draw'||mode==='region')&&dragStart){
     const raw={
       x:Math.min(dragStart.x,p.x),
       y:Math.min(dragStart.y,p.y),
       w:Math.abs(p.x-dragStart.x),
       h:Math.abs(p.y-dragStart.y)
     };
-    draftRect=snapDrawRect(raw);
+    draftRect=mode==='region'?raw:snapDrawRect(raw);
     draw();
   }
   if(mode==='select'&&moveState){
     const dx=p.x-moveState.start.x,dy=p.y-moveState.start.y;
     if(!moveState.moved){
       if(Math.abs(dx)+Math.abs(dy)<.001)return;
+      setStatus('已調整孔位，可復原');
       pushHistory();
       moveState.moved=true;
     }
     const o=moveState.original;
-    holes[moveState.index]=snapMoveRect({x:o.x+dx,y:o.y+dy,w:o.w,h:o.h},moveState.index);
+    holes[moveState.index]={...o,...snapMoveRect({x:o.x+dx,y:o.y+dy,w:o.w,h:o.h},moveState.index)};
     draw();
   }
 });
 
 canvas.addEventListener('pointerup',e=>{
   if(!e.isPrimary||detecting)return;
-  if(mode==='draw'&&dragStart){
+  if((mode==='draw'||mode==='region')&&dragStart){
     const p=point(e);
     const raw={
       x:Math.min(dragStart.x,p.x),
@@ -632,13 +848,19 @@ canvas.addEventListener('pointerup',e=>{
       w:Math.abs(p.x-dragStart.x),
       h:Math.abs(p.y-dragStart.y)
     };
-    const h=snapDrawRect(raw);
+    const h=mode==='region'?raw:snapDrawRect(raw);
     dragStart=null;
     draftRect=null;
     snapGuides=[];
+    if(mode==='region'){
+      if(h.w>.02&&h.h>.02)openGrid(h);
+      draw();
+      return;
+    }
     if(h.w>.004&&h.h>.004){
       pushHistory();
       holes.push(h);
+      setStatus('已新增孔位，可復原');
       selectedIndex=holes.length-1;
       lastAddedIndex=selectedIndex;
       updateSelectedEditor();
@@ -662,6 +884,21 @@ canvas.addEventListener('pointercancel',()=>{
   draw();
 });
 
+$('welcome').onclick=e=>{
+  if(!e.target.closest('#sampleBtn'))openImagePicker();
+};
+$('sampleBtn').onclick=()=>{
+  try{
+    holes=createGrid();
+    started=true;
+    setStatus('4 × 3 範例，可上傳截圖取代');
+    setView('model');
+  }catch(error){setStatus(error.message);}
+};
+document.addEventListener('paste',e=>{
+  const file=Array.from(e.clipboardData?.files||[]).find(item=>item.type.startsWith('image/'));
+  if(file){e.preventDefault();loadImageFile(file);}
+});
 $('replaceImageBtn').addEventListener('click',openImagePicker);
 autoDetectBtn.addEventListener('click',()=>{if(currentFile)runAutoDetection(currentFile,true);});
 canvasWrap.addEventListener('dragover',e=>{e.preventDefault();canvasWrap.classList.add('dragging');});
@@ -682,6 +919,8 @@ document.getElementById('clearBtn').onclick=()=>{
   if(!holes.length)return;
   pushHistory();
   holes=[];
+  groups=null;
+  setStatus('已清空，可復原或重新建立');
   selectedIndex=-1;
   lastAddedIndex=-1;
   updateSelectedEditor();
@@ -713,30 +952,54 @@ document.getElementById('largerBtn').onclick=()=>{
 };
 
 for(const key of ['draw','select','delete']){
-  $(key+'ModeBtn').onclick=()=>{setView('source');setMode(key);};
+  $(key+'ModeBtn').onclick=()=>{started=true;setView('source');setMode(key);};
 }
 
-function createGrid(){
+function createGrid(region={x:0,y:0,w:1,h:1}){
   const {width_mm:w,height_mm:h}=screenSize();
   const nx=$('columns').valueAsNumber, ny=$('rows').valueAsNumber;
   const margin=$('margin').valueAsNumber, gap=$('gap').valueAsNumber;
-  const dx=(w-2*margin+gap)/nx, dy=(h-2*margin+gap)/ny;
+  const dx=(region.w*w-2*margin+gap)/nx, dy=(region.h*h-2*margin+gap)/ny;
   if(!(dx-gap>=1&&dy-gap>=1))throw new Error('孔位過小，請減少欄列數、邊距或孔間距');
   return Array.from({length:nx*ny},(_,i)=>({
-    x:(margin+i%nx*dx)/w,y:(margin+Math.floor(i/nx)*dy)/h,w:(dx-gap)/w,h:(dy-gap)/h
+    x:region.x+(margin+i%nx*dx)/w,y:region.y+(margin+Math.floor(i/nx)*dy)/h,w:(dx-gap)/w,h:(dy-gap)/h
   }));
 }
-$('gridBtn').onclick=()=>{
+$('gridBtn').onclick=()=>openGrid(null);
+$('regionBtn').onclick=()=>{
+  $('mask').checked=false;
+  setMode(mode==='region'?'select':'region');
+};
+function openGrid(region){
+  gridRegion=region;
+  $('gridScope').textContent=region?'只取代框內的孔位，保留框外的工具列和按鈕。':'在整個亮起範圍建立格線，取代原有孔位。';
+  $('margin').value=region?1.5:6;
+  $('gap').value=region?3:5;
   $('gridError').textContent='';
   $('gridDialog').showModal();
-};
+}
+$('gridDialog').onclose=()=>{if(mode==='region')setMode('select');};
 $('cancelGrid').onclick=()=>$('gridDialog').close();
 $('gridForm').onsubmit=e=>{
   e.preventDefault();
   try{
-    const next=createGrid();
+    const next=createGrid(gridRegion||undefined);
     pushHistory();
-    holes=next;
+    if(gridRegion){
+      const r=gridRegion;
+      const keep=holes.filter(h=>h.x+h.w<=r.x||r.x+r.w<=h.x||h.y+h.h<=r.y||r.y+r.h<=h.y);
+      holes=[...keep,...next];
+      if(groups){
+        groups.dashed=keep.filter(h=>h.kind==='dashed');
+        groups.toolbar=keep.filter(h=>h.kind==='toolbar');
+        groups.type=groups.toolbar.length>1?'keys':'long';
+      }
+    }else{
+      holes=next;
+      groups=null;
+    }
+    started=true;
+    setView('source');
     selectedIndex=lastAddedIndex=-1;
     $('gridDialog').close();
     setStatus('已建立格線，請確認孔位');
@@ -746,19 +1009,22 @@ $('gridForm').onsubmit=e=>{
   }catch(error){$('gridError').textContent=error.message;}
 };
 
-async function download(svg){
+async function download(kind){
   try{
-    const response=await post(svg?'/api/export/svg':'/api/print?download=true',{...readDesign(),holes});
+    if(!holes.length||detecting)return;
+    const url={svg:'/api/export/svg',stl:'/api/print?download=true',template:'/api/template'}[kind];
+    const response=await post(url,outputDesign());
     const blob=await response.blob();
     const a=document.createElement('a');
     a.href=URL.createObjectURL(blob);
-    a.download='aac-keyguard.'+(svg?'svg':blob.type==='application/zip'?'zip':'stl');
+    a.download=kind==='template'?'aac-keyguard-1-to-1.svg':'aac-keyguard.'+(blob.type==='application/zip'?'zip':kind);
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }catch(error){alert(error.message);}
 }
-$('svgBtn').onclick=()=>download(true);
-$('stlBtn').onclick=()=>download(false);
+$('templateBtn').onclick=()=>download('template');
+$('svgBtn').onclick=()=>download('svg');
+$('stlBtn').onclick=()=>download('stl');
 
 async function init(){
   try{
@@ -777,9 +1043,8 @@ async function init(){
     presetSelect.value='ipad-9';
     applyPreset();
   }catch(error){setStatus('無法載入預設裝置，請手動輸入');}
-  holes=createGrid();
   setMode('select');
-  setView('model');
+  setView('source');
   syncControls();
 }
 init();

@@ -50,6 +50,7 @@ class ModelRequest(BaseModel):
     holes: list[Hole] = Field(default_factory=list, max_length=600)
     body_thickness_mm: float | None = Field(default=None, ge=1, le=10)
     corner_radius_mm: float = Field(default=6, ge=0, le=50)
+    corner_guard_mm: float = Field(default=0, ge=0, le=25)
 
     ears: bool = False  # Compatibility with the original API.
     mount: Literal["none", "ears", "strap", "clips"] | None = None
@@ -192,6 +193,13 @@ def plan(req: ModelRequest) -> Design:
             if plate.boundary.distance(center) < radius + 1 - 1e-7 or any(t.intersects(cut) for t in tabs):
                 raise ValueError("邊框圓孔太靠近圓角或固定點，請調整圓角、孔徑或固定位置")
             cutouts.append(cut)
+    # Only the inward quadrant intersects the active area. Anchor it at the
+    # screen corner (not the case corner), mirrored with the AAC openings.
+    guard = None
+    if req.corner_guard_mm:
+        right = left + sw
+        guard = Point(width - right if mount == "ears" else right, top + sh).buffer(
+            req.corner_guard_mm, quad_segs=48)
     for index, hole in enumerate(req.holes, 1):
         if hole.x + hole.w > 1 + 1e-7 or hole.y + hole.h > 1 + 1e-7:
             raise ValueError(f"第 {index} 孔超出螢幕範圍")
@@ -200,6 +208,10 @@ def plan(req: ModelRequest) -> Design:
         if mount == "ears":
             x = width - x - w
         cut = box(x, y, x + w, y + h)
+        if guard is not None and cut.intersects(guard):
+            cut = cut.difference(guard)
+            if cut.is_empty or not isinstance(cut, Polygon) or not cut.is_valid:
+                raise ValueError(f"右下角遮片會擋住或分割第 {index} 孔，請縮小遮片半徑或調整孔位")
         if not plate.contains_properly(cut) or any(tab.intersects(cut) for tab in tabs):
             raise ValueError(f"第 {index} 孔碰到板邊、圓角或固定點，請移動孔位或加大外框")
         cutouts.append(cut)

@@ -152,3 +152,35 @@ dialog::backdrop {background:#0c2c4366}
   .canvas-panel {flex:1 0 auto}
   .canvas-wrap {height:300px;min-height:300px;flex:1 0 300px}
 }
+
+#welcome {
+  width:calc(100% - 36px);height:calc(100% - 36px);border:2px dashed #aac7cb;border-radius:12px;
+  background:#f9fcfd;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:12px;cursor:pointer;
+}
+#welcome:hover,.dragging #welcome {border-color:var(--teal);background:#f1fbf9}
+#welcome>svg {height:clamp(52px,10vh,94px);margin-bottom:12px}
+#welcome h2 {font-size:clamp(18px,1.6vw,24px);margin:0}
+#welcome p {margin:6px 0 16px;font-size:14px}
+#uploadBtn {min-height:44px;padding-inline:26px;font-size:15px}
+#sampleBtn {margin-top:9px;font-size:13px}
+#imageTools {display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:8px 16px;border-top:1px solid var(--line)}
+#imageTools label,#imageTools select {flex-direction:row;align-items:center;font-size:13px;white-space:nowrap}
+#imageTools select,#imageTools button {min-height:32px;padding:4px 9px;width:auto;font-size:13px}
+#imageTools button {margin-left:auto}
+#imageTools .check,.edit-row .check {margin:0}
+.tools-title {justify-content:flex-start}
+.tools-title .row {margin-left:auto}
+.tools-title .link {padding-inline:0}
+@media(max-width:510px){
+  #welcome {padding:9px;width:calc(100% - 20px);height:calc(100% - 20px)}
+  #welcome p {font-size:13px;margin-block:6px 12px}
+  #welcome>svg {height:55px}
+  #imageTools {padding:9px;gap:8px}
+  .tools-title .row {margin-left:0}
+}
+#corner_guard_mm {width:58px;min-height:32px;padding:4px 6px;font-size:13px}
+#zoomBtn {position:absolute;top:13px;right:15px;z-index:1;min-height:32px;font-size:12px;padding:4px 10px}
+.canvas-wrap.enlarged {position:fixed;inset:0;z-index:10;height:100dvh;min-height:0;flex:none}
+#imageTools [aria-pressed=true],#zoomBtn[aria-pressed=true] {background:var(--teal);color:white}
+@media(max-width:510px){#zoomBtn {top:7px;right:8px}}
