@@ -4,14 +4,15 @@ const canvas=$('editorCanvas'), ctx=canvas.getContext('2d');
 const canvasWrap=$('canvasWrap'), autoDetectBtn=$('autoDetectBtn');
 const holeWidthInput=$('holeWidthInput'), holeHeightInput=$('holeHeightInput');
 const fields=[...document.querySelectorAll('.controls input[type=number]')];
-const optional=['screen_left_mm','screen_top_mm','mount_top_mm','mount_bottom_mm'];
+const optional=['screen_left_mm','screen_top_mm','mount_top_mm','mount_bottom_mm','pad_inset_mm'];
 const mounts={
+  quick:'四邊短擋片定位，另配薄型黏扣固定在殼邊。扶住機身，從空角鬆開黏扣再直提。請勿黏螢幕或提板搬機。',
   none:'只製作板身，可下載 SVG 或 STL。',
-  clips:'左右各兩個背勾，僅輸出 STL。PLA 偏硬，請從上緣或下緣滑入，勿硬扳側扣。',
+  clips:'左右背勾只限側向，上下仍可滑出。請沿槽滑入，勿硬扳或提著板身搬運。',
   strap:'左右各兩個穿帶孔，搭配鬆緊帶或魔鬼氈固定。請依帶寬預留穿帶空間。',
   ears:'沿用原版四個薄平耳，輸出時會左右鏡像。沒有背勾。'
 };
-let mount='clips', presets={}, saved=[];
+let mount='quick', presets={}, saved=[];
 let image=null, currentFile=null, holes=[], history=[];
 let started=false, gridRegion=null, groups=null, no3d=false;
 let mode='select', view='source', selectedIndex=-1, lastAddedIndex=-1;
@@ -76,7 +77,8 @@ function readDesign(){
     if(input.value===''&&(optional.includes(input.id)||input.id==='home_inset_mm')&&!input.validity.badInput)continue;
     if(input.value===''||!input.validity.valid){
       const name=input.parentElement.textContent.trim();
-      throw new Error('請檢查'+name+'（'+input.min+'–'+input.max+' mm）');
+      const unit=input.id==='stop_position_pct'?'%':' mm';
+      throw new Error('請檢查'+name+'（'+input.min+'–'+input.max+unit+'）');
     }
     data[input.id]=input.valueAsNumber;
   }
@@ -124,14 +126,16 @@ function updateImageHint(w,h){
 }
 
 function syncControls(){
-  const clips=mount==='clips';
-  if(clips)$('outer').checked=true;
-  $('outer').disabled=clips;
+  const clips=mount==='clips',quick=mount==='quick';
+  if(clips||quick)$('outer').checked=true;
+  $('outer').disabled=clips||quick;
+  $('locateFields').hidden=!clips&&!quick;
+  $('quickFields').hidden=!quick;
   $('outerFields').hidden=!$('outer').checked;
   $('clipFields').hidden=!clips;
   $('earFields').hidden=mount!=='ears';
   $('strapFields').hidden=mount!=='strap';
-  $('positions').hidden=mount==='none';
+  $('positions').hidden=mount==='none'||quick;
   $('mountNote').textContent=mounts[mount];
   document.querySelectorAll('[data-mount]').forEach(el=>el.setAttribute('aria-pressed',el.dataset.mount===mount));
   const {width_mm:w,height_mm:h}=screenSize();
@@ -147,7 +151,7 @@ function syncControls(){
   $('homeHint').textContent=single?'孔位在亮區外。預設值依裸機邊框估算，請量測實機並用紙樣核對。':
     bezel==='none'?'板子會覆蓋機身邊框。':'兩側各開一孔，圓心在外框與亮區之間，請核對實機。';
   $('hardwareCount').textContent=!$('outer').checked||bezel==='none'?'':single?' ＋ 實體 Home（'+sideName[bezel]+'）':' ＋ 邊框雙孔';
-  $('svgBtn').title=clips?'立體側扣僅能下載 STL':'下載平面切割圖';
+  $('svgBtn').title=clips||quick?'立體扣具僅能下載 STL':'下載平面切割圖';
   updateImageHint(w,h);
   if(!image&&w>0&&h>0){
     const scale=1800/Math.max(w,h);
@@ -262,6 +266,7 @@ for(const input of fields){
 document.querySelectorAll('[data-mount]').forEach(button=>button.onclick=()=>{
   const previous=mount;
   mount=button.dataset.mount;
+  $('slideRange').value=0;
   if(mount==='ears'&&$('body_thickness_mm').value==='3')$('body_thickness_mm').value=5;
   if(previous==='ears'&&mount!=='ears'&&$('body_thickness_mm').value==='5')$('body_thickness_mm').value=3;
   syncControls();
@@ -307,6 +312,7 @@ function updateModel(){
 }
 function showPrint(data,printer){
   const n=data.parts.length;
+  if(tablet&&data.quick)tablet.pads=data.quick.pads;
   if(n===1&&exploded){
     exploded=false;
     $('explode').textContent='分開檢視';
@@ -318,7 +324,7 @@ function showPrint(data,printer){
   $('fit').textContent=data.error?'超出平台，無法分件':n===1?'可整片列印':'自動分為 '+n+' 片 · 各印一盤';
   $('assembly').hidden=n===1;
   $('stlBtn').disabled=!!data.error||detecting;
-  $('svgBtn').disabled=mount==='clips'||detecting;
+  $('svgBtn').disabled=mount==='clips'||mount==='quick'||detecting;
   $('explode').disabled=$('modelViewBtn').disabled;
   $('stlBtn').lastChild.textContent=n===1?'下載 STL':'下載 '+n+' 片 STL（ZIP）';
   $('partsList').textContent=data.parts.map((p,i)=>(i+1)+' · '+p.size.slice(0,2).map(mm).join(' × ')).join('　')+' mm';
@@ -396,7 +402,7 @@ function setView(next){
   $('slideRange').value=0;
   canvasWrap.classList.toggle('model',next==='model');
   $('viewHint').textContent=next==='model'?'拖曳旋轉 · 滾輪或雙指縮放':
-    next==='preview'?'正面投影 · 側扣背勾請至 3D 預覽確認':'亮起區域 · 拖曳編修孔位';
+    next==='preview'?'正面投影 · 擋片與背勾請至 3D 預覽確認':'亮起區域 · 拖曳編修孔位';
   dragStart=moveState=draftRect=null;
   snapGuides=[];
   draw();
@@ -404,7 +410,7 @@ function setView(next){
 function slideDevice(){
   if($('slideTools').hidden)$('slideRange').value=0;
   const amount=$('slideRange').valueAsNumber;
-  $('slidePosition').textContent=amount?'滑出 '+amount+'%':'已套合';
+  $('slidePosition').textContent=amount?(mount==='quick'?'提起 ':'滑出 ')+amount+'%':'已套合';
   $('slideReset').disabled=amount===0;
   viewer?.slide(amount/100);
 }
@@ -437,7 +443,12 @@ document.addEventListener('keydown',e=>{
 $('corner_guard_mm').oninput=draw;
 
 function updateSlideTools(){
-  $('slideTools').hidden=view!=='model'||!showDevice.checked||mount!=='clips'||exploded;
+  const quick=mount==='quick';
+  $('slideTools').hidden=view!=='model'||!showDevice.checked||(!quick&&mount!=='clips')||exploded;
+  $('motionLabel').textContent=quick?'快拆試裝':'側扣試裝';
+  $('motionHint').textContent=quick?'橘色為殼邊黏扣位置，請實測扣合厚度和按鍵間隙。':'沿槽滑入，上下無止擋。請扶住機身。';
+  $('slideRange').setAttribute('aria-label',quick?'提起導引板的比例':'滑出虛擬 iPad 的比例');
+  $('slideReset').textContent=quick?'放回':'套回';
   if($('slideTools').hidden)$('slideRange').value=0;
 }
 
@@ -1176,17 +1187,19 @@ $('gridForm').onsubmit=e=>{
 
 async function download(kind){
   try{
-    if(!holes.length||detecting)return;
-    const url={svg:'/api/export/svg',stl:'/api/print?download=true',template:'/api/template'}[kind];
-    const response=await post(url,outputDesign());
+    const trial=kind==='corner';
+    if(!trial&&(!holes.length||detecting))return;
+    const url={corner:'/api/fit-corner',svg:'/api/export/svg',stl:'/api/print?download=true',template:'/api/template'}[kind];
+    const response=await post(url,trial?readDesign():outputDesign());
     const blob=await response.blob();
     const a=document.createElement('a');
     a.href=URL.createObjectURL(blob);
-    a.download=kind==='template'?'aac-keyguard-1-to-1.svg':'aac-keyguard.'+(blob.type==='application/zip'?'zip':kind);
+    a.download=trial?'aac-trial-corner.stl':kind==='template'?'aac-keyguard-1-to-1.svg':'aac-keyguard.'+(blob.type==='application/zip'?'zip':kind);
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }catch(error){alert(error.message);}
 }
+$('cornerBtn').onclick=()=>download('corner');
 $('templateBtn').onclick=()=>download('template');
 $('svgBtn').onclick=()=>download('svg');
 $('stlBtn').onclick=()=>download('stl');
@@ -1211,9 +1224,19 @@ async function init(){
   setMode('select');
   setView('source');
   syncControls();
-  if(new URLSearchParams(location.search).get('demo')==='1'&&!started&&!detecting){
+  if(new URLSearchParams(location.search).get('rack')==='1')openRack();
+  else if(new URLSearchParams(location.search).get('demo')==='1'&&!started&&!detecting){
     $('sampleBtn').click();
     $('slideRange').value=45;
   }
 }
+function openRack(){
+  let board=null;
+  if(holes.length&&!detecting){
+    try{board=outputDesign();}catch(_){/* Unfinished measurements use the built-in example. */}
+  }
+  rackDesigner.open(board,$('printer').value,$('body_thickness_mm').valueAsNumber,$('bed_margin_mm').valueAsNumber);
+}
+const rackDesigner=createRackDesigner(post);
+$('rackBtn').onclick=openRack;
 init();

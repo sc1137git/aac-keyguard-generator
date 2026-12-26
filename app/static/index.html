@@ -77,18 +77,29 @@
       <section>
         <h2><span>02</span>固定方式</h2>
         <div class="mounts" role="group" aria-label="固定方式">
+          <button data-mount="quick" aria-pressed="true"><svg viewBox="0 0 32 24"><path d="M9 5H4v5m19-5h5v5M9 19H4v-5m19 5h5v-5"/><path d="M16 17V7m-4 4 4-4 4 4"/></svg>快拆</button>
           <button data-mount="none"><svg viewBox="0 0 32 24"><rect x="5" y="4" width="22" height="16" rx="2"/></svg>無扣具</button>
-          <button data-mount="clips" aria-pressed="true"><svg viewBox="0 0 32 24"><path d="M9 18H3V6h26v12h-6M7 10h18v4H7z"/></svg>側扣</button>
+          <button data-mount="clips"><svg viewBox="0 0 32 24"><path d="M9 18H3V6h26v12h-6M7 10h18v4H7z"/></svg>側扣</button>
           <button data-mount="strap"><svg viewBox="0 0 32 24"><rect x="8" y="3" width="16" height="18" rx="2"/><path d="M8 6H2v12h6m16 0h6V6h-6M5 9v6m22-6v6"/></svg>穿帶孔</button>
           <button data-mount="ears"><svg viewBox="0 0 32 24"><rect x="8" y="3" width="16" height="18" rx="2"/><path d="M8 5H2v5h6m0 4H2v5h6m16 0h6v-5h-6m0-4h6V5h-6"/></svg>平耳</button>
         </div>
         <p id="mountNote"></p>
-        <div id="clipFields">
+        <div id="locateFields">
           <div class="pair">
             <label>含殼厚度<input id="clip_depth_mm" type="number" min="3" max="80" value="7.5"></label>
             <label>預留間隙<input id="clearance_mm" type="number" min="0" max="3" value="0.5"></label>
           </div>
-          <details>
+          <details id="quickFields">
+            <summary>擋片與黏扣尺寸</summary>
+            <div class="pair">
+              <label>擋片距角落（%）<input id="stop_position_pct" type="number" min="15" max="27" value="23"></label>
+              <label>黏扣合起厚度<input id="pad_thickness_mm" type="number" min="1.2" max="2.5" value="1.6"></label>
+            </div>
+            <label>黏扣中心距外緣 mm<input id="pad_inset_mm" type="number" min="4.2" max="100" placeholder="留白則位於邊框中線"></label>
+            <p>每邊兩個 14 mm 寬的直擋片，位置按邊長計算。避開按鍵和插孔。背面四處 6 × 16 mm 淺槽深 1 mm，建議先試 5 × 15 mm 薄型黏扣。軟面留在平整殼邊。裸機無黏扣時僅供平放定位。</p>
+            <button type="button" id="cornerBtn">下載左上角試裝 STL</button>
+          </details>
+          <details id="clipFields">
             <summary>側扣細部尺寸</summary>
             <div class="pair">
               <label>扣寬<input id="clip_width_mm" type="number" min="6" max="50" value="14"></label>
@@ -135,6 +146,7 @@
             </select>
           </div>
           <span id="fit" role="status">等待上傳</span>
+          <button id="rackBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h18v4H3zM5 17V4h3v13m4 0V4h3v13m4 0V4"/></svg>收納架</button>
         </div>
         <div class="canvas-toolbar" id="canvasToolbar" hidden>
           <div class="view-toggle" role="group" aria-label="預覽模式">
@@ -163,7 +175,7 @@
             <h2>從溝通板截圖開始</h2>
             <p>拖入或貼上完整的 iPad 截圖，自動辨識按鈕和工具列。</p>
             <button class="primary" id="uploadBtn">上傳 AAC 截圖</button>
-            <button class="link" id="sampleBtn">試看 iPad 側扣與 4 × 3 範例</button>
+            <button class="link" id="sampleBtn">試看 iPad 快拆與 4 × 3 範例</button>
           </div>
           <div id="tabletStage" hidden>
             <canvas id="tabletBase" aria-label="虛擬平板機身和螢幕"></canvas>
@@ -183,11 +195,11 @@
           <span id="status" role="status">請保留完整螢幕範圍，避免孔位偏移</span>
         </div>
         <div id="slideTools" hidden>
-          <label for="slideRange">側扣試裝</label>
+          <label id="motionLabel" for="slideRange">快拆試裝</label>
           <input type="range" min="0" max="100" step="1" id="slideRange" value="0" aria-label="滑出虛擬 iPad 的比例">
           <output id="slidePosition" for="slideRange">已套合</output>
           <button id="slideReset">套回</button>
-          <small>僅示意滑入方向，請實測按鍵和凸出鏡頭的間隙。</small>
+          <small id="motionHint"></small>
         </div>
         <div id="imageTools" hidden>
           <button id="barBtn">框選溝通列</button>
@@ -263,7 +275,39 @@
       <div class="actions"><button type="button" id="cancelGrid">取消</button><button class="primary">套用格線</button></div>
     </form>
   </dialog>
+  <dialog id="rackDialog" aria-labelledby="rackTitle">
+    <header>
+      <h2 id="rackTitle">導引板收納架</h2>
+      <button type="button" id="rackClose" aria-label="關閉收納架">關閉</button>
+    </header>
+    <div class="rackSettings">
+      <label>列印平台<select id="rackPrinter"><option value="a1-mini">A1 mini</option><option value="a1">A1</option></select></label>
+      <label>收納數量<select id="rackSlots"><option value="4">4 格</option><option value="6" selected>6 格</option><option value="9">9 格（A1）</option></select></label>
+      <label>板厚 mm<input id="rackThickness" min="2" max="6" step="any" type="number" value="3"></label>
+      <label>槽寬加量 mm<input id="rackPlay" min="0.6" max="1.4" step="any" type="number" value="1"></label>
+    </div>
+    <div class="rackStage">
+      <canvas id="rackCanvas" tabindex="0" aria-label="收納架試放，可拖曳旋轉及縮放"></canvas>
+      <span id="rackCaption"></span><button id="rackReset">重設視角</button>
+    </div>
+    <div class="rackTrial">
+      <label for="rackCount">試放片數</label><input id="rackCount" value="3" min="0" max="6" step="1" type="range">
+      <output id="rackShown" for="rackCount">3 片</output>
+      <button id="rackLift" type="button" aria-pressed="false" hidden>試取一片</button>
+      <strong id="rackDimensions" role="status"></strong>
+    </div>
+    <div id="rackSpace" hidden></div>
+    <div class="warning" role="alert" id="rackAlert" hidden></div>
+    <p>量平整處的板厚，不含突出的扣具。長邊向下、扣具朝同一面，置中直放。取用時先往上提 6 公分再移開。只收導引板，請勿放入 iPad。</p>
+    <footer>
+      <a id="rackLabels" target="_blank" rel="noopener" href="/static/labels.html">製作配對標籤</a>
+      <button type="button" id="rackGauge" disabled>下載試槽 STL</button>
+      <button type="button" class="primary" id="rackDownload" disabled>下載收納架 STL</button>
+    </footer>
+  </dialog>
   <script src="/static/viewer.js"></script>
+  <script src="/static/rack-viewer.js"></script>
+  <script src="/static/rack.js"></script>
   <script src="/static/tablet.js"></script>
   <script src="/static/app.js"></script>
 </body>

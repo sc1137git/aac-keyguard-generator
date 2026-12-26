@@ -7,6 +7,7 @@ from shapely import Polygon, box, get_parts, unary_union
 from shapely.affinity import affine_transform
 
 from .design import Design
+from . import quick
 
 # Dovetail depths and minimum retaining wall (mm).
 MIN_DEPTH, MAX_DEPTH, WALL = 1.2, 5.0, 0.8
@@ -118,6 +119,10 @@ def _cuts(parts: list[Design], axis, limit, gap, reserved=(), original=None):
     if axis == 0 and parts[0].mount == "clips":
         lip = parts[0].req.clip_lip_mm
         blocked = [(a - lip, b + lip) for a, b in blocked]
+    # Blind adhesive seats must stay on one piece. Keep the complete dovetail
+    # and its tolerance clear of each seat, including on the second split axis.
+    blocked.extend((p.bounds[axis] - MAX_DEPTH - gap, p.bounds[axis + 2])
+                   for part in parts for p in part.pads)
     # A previous seam may have turned openings into notches. Use all
     # original opening edges for ranking, and each actual plate for keys.
     reference = _orient(original, axis) if original is not None else plates[0]
@@ -147,8 +152,10 @@ def _cuts(parts: list[Design], axis, limit, gap, reserved=(), original=None):
                     break
                 a = [t for t in part.tabs if t.bounds[axis + 2] < seam]
                 b = [t for t in part.tabs if t.bounds[axis] > seam]
-                first.append(replace(part, plate=_orient(male, axis), tabs=a))
-                second.append(replace(part, plate=_orient(female, axis), tabs=b))
+                pads_a = [p for p in part.pads if p.bounds[axis+2] < seam]
+                pads_b = [p for p in part.pads if p.bounds[axis] > seam]
+                first.append(replace(part, plate=_orient(male, axis), tabs=a, pads=pads_a))
+                second.append(replace(part, plate=_orient(female, axis), tabs=b, pads=pads_b))
                 occupied.extend((p.bounds[1], p.bounds[3]) for p in sockets)
             else:
                 yield first + second, seam, occupied
@@ -162,6 +169,8 @@ def _bed(design, width, depth, height, gap):
     if design.mount == "clips":
         r = design.req
         z += r.clip_depth_mm + r.clearance_mm + r.clip_wall_mm
+    elif design.mount == "quick":
+        z += quick.HEIGHT
     if z > height + 1e-6:
         raise ValueError("模型高度超過列印高度，請檢查含殼厚度或更換列印機")
     x0, y0, x1, y1 = unary_union([design.plate, *design.tabs]).bounds

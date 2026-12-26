@@ -53,7 +53,7 @@ summary {font-size:13px;justify-content:flex-start;gap:6px;color:var(--muted);li
 summary::-webkit-details-marker {display:none}
 summary:before {content:'›';font-size:19px;line-height:1;color:var(--teal);transform-origin:50% 55%}
 details[open] summary:before {transform:rotate(90deg)}
-.mounts {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.mounts {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
 .mounts button {flex-direction:column;padding:8px 0;gap:4px;font-size:12px}
 .mounts svg {width:28px;height:22px;stroke-width:1.65}
 .mounts [aria-pressed=true],.tool-grid .active {background:var(--pale);border-color:var(--teal);color:var(--teal)}
@@ -210,3 +210,39 @@ dialog::backdrop {background:#0c2c4366}
 #slideRange {accent-color:var(--teal);width:auto;min-width:64px;flex:1;padding:0;cursor:pointer}
 #slideReset {min-height:30px;padding:3px 9px;font-size:12px}
 @media(max-width:960px) {#slideTools small {width:100%}}
+
+#rackBtn {color:var(--teal);min-height:34px;padding-inline:10px}
+#rackDialog {width:min(780px,96vw);padding:18px;max-height:96dvh}
+#rackDialog header,#rackDialog footer,.rackTrial {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#rackDialog header {justify-content:space-between;margin-bottom:12px}
+#rackDialog h2 {margin:0;font-size:18px}
+#rackDialog footer {justify-content:flex-end;border-top:1px solid var(--line);padding-top:12px}
+#rackDialog footer a {color:var(--teal);font-size:13px;margin-right:auto;font-weight:600}
+.rackSettings {display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.rackSettings label {min-width:0}
+.rackStage {position:relative;overflow:hidden;border-radius:11px;background:#eef4f7;margin-block:12px 7px}
+#rackCanvas {width:100%;height:clamp(245px,45dvh,490px);touch-action:none}
+#rackCaption,#rackReset {position:absolute;font-size:12px;background:#fffffff0;top:8px;padding:4px 9px;border-radius:7px}
+#rackCaption {left:8px;pointer-events:none;color:var(--teal)}
+#rackReset {right:8px;min-height:28px}
+#rackLift {min-height:32px;padding:5px 9px;font-size:13px;color:var(--teal)}
+#rackLift[aria-pressed=true] {background:var(--teal);color:white}
+#rackCount {accent-color:var(--teal);width:auto;max-width:200px;min-width:68px;flex:1;padding:0}
+.rackTrial output,.rackTrial label {color:var(--teal);font-size:13px;font-weight:600}
+#rackDimensions {font-size:13px;margin-left:auto}
+#rackSpace {font-size:13px;color:var(--teal);margin-top:5px}
+#rackDialog .warning {border-radius:8px}
+#rackDialog p {margin:6px 0 14px}
+@media(max-width:580px){
+  #rackDialog {padding:12px}
+  .rackStage {padding-top:32px}
+  #rackCanvas {height:clamp(200px,31dvh,300px)}
+  .rackTrial {gap:6px}
+  #rackCount {min-width:52px}
+  #rackLift {font-size:12px;padding:4px 7px}
+  .rackSettings {grid-template-columns:1fr 1fr}
+  #rackDialog footer {gap:6px}
+  #rackDialog footer button {font-size:12px;padding-inline:8px}
+  #rackDimensions {width:100%}
+  #rackDialog footer a {display:block;width:100%;padding:4px 0}
+}

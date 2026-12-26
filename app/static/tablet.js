@@ -7,11 +7,13 @@ function tabletGeometry(d, hardware, face) {
   const height=outer?d.outer_height_mm:Math.max(sh, hardware.height||sh);
   const left=d.screen_left_mm??(width-sw)/2, top=d.screen_top_mm??(height-sh)/2;
   const plateWidth=outer?width:sw, plateHeight=outer?height:sh;
-  const extension={clips:d.clearance_mm+d.clip_wall_mm,strap:12,ears:d.ear_extension_mm??16,none:0}[d.mount];
+  const extension={quick:d.clearance_mm+2,clips:d.clearance_mm+d.clip_wall_mm,strap:12,ears:d.ear_extension_mm??16,none:0}[d.mount];
   return {
     width,height,sw,sh,left,top,plateWidth,plateHeight,extension,
+    extensionY:d.mount==='quick'?extension:0,
+    liftOff:d.mount==='quick',padGap:d.mount==='quick'?d.pad_thickness_mm-1:0,
     x:outer?0:-left,y:outer?0:-top,
-    z:d.body_thickness_mm+.02,depth:hardware.depth-.02,
+    z:d.body_thickness_mm+.02+(d.mount==='quick'?d.pad_thickness_mm-1:0),depth:hardware.depth-.02,
     radius:Math.min(hardware.side?9:12,width/4,height/4),
     mirrorWidth:d.mount==='ears'?plateWidth:null,face,hardware
   };
@@ -65,12 +67,12 @@ function paintTablet(t, picture) {
 // Position the editing layer in exactly the active area. Pointer coordinates
 // remain relative to the screenshot regardless of case size, mounting or zoom.
 function placeTablet(t, wrap, stage, editor, projection, device, editing){
-  const {width,height,sw,sh,left,top,plateWidth,plateHeight,extension,x,y,face}=t;
+  const {width,height,sw,sh,left,top,plateWidth,plateHeight,extension,extensionY,x,y,face}=t;
   const screenX=x+left,screenY=y+top;
   const minX=device?Math.min(-extension,x):editing?screenX:-extension;
-  const minY=device?Math.min(0,y):editing?screenY:0;
+  const minY=device?Math.min(-extensionY,y):editing?screenY:-extensionY;
   const maxX=device?Math.max(plateWidth+extension,x+width):editing?screenX+sw:plateWidth+extension;
-  const maxY=device?Math.max(plateHeight,y+height):editing?screenY+sh:plateHeight;
+  const maxY=device?Math.max(plateHeight+extensionY,y+height):editing?screenY+sh:plateHeight+extensionY;
   const w=maxX-minX,h=maxY-minY;
   const scale=Math.min(wrap.clientWidth*.94/w, Math.max(1,wrap.clientHeight-96)/h);
   stage.style.width=w*scale+'px';
@@ -83,7 +85,7 @@ function placeTablet(t, wrap, stage, editor, projection, device, editing){
   stage.classList.toggle('device',device);
   place(face,x,y,width,height);
   place(editor,screenX,screenY,sw,sh);
-  place(projection,-extension,0,plateWidth+2*extension,plateHeight);
+  place(projection,-extension,-extensionY,plateWidth+2*extension,plateHeight+2*extensionY);
   projection.style.transform=device&&t.mirrorWidth!=null?'scaleX(-1)':'';
 }
 

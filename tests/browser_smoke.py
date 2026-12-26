@@ -57,7 +57,14 @@ def check(page):
     expect(page.locator("#holeCount")).to_have_text("13 個孔")
     expect(page.locator("#modelCanvas")).to_be_visible()
     page.locator("#slideRange").fill("50")
-    expect(page.locator("#slidePosition")).to_have_text("滑出 50%")
+    expect(page.locator("#slidePosition")).to_have_text("提起 50%")
+    page.click("#quickFields summary")
+    page.fill("#pad_inset_mm", "6")
+    with page.expect_download() as saved:
+        page.click("#cornerBtn")
+    assert saved.value.suggested_filename == "aac-trial-corner.stl"
+    page.click("#quickFields summary")
+    check_rack(page)
     for angle in ["frontView", "sideView", "backView", "resetView"]:
         page.click("#" + angle)
     expect(page.locator("#slidePosition")).to_have_text("已套合")
@@ -69,7 +76,12 @@ def check(page):
     expect(download).to_contain_text("2 片")
     page.fill("#bed_margin_mm", "0")
     page.select_option("#printer", "a1-mini")
-    for model, count in [("ipad-10", 2), ("air-13", 4)]:
+    page.click('[data-mount="clips"]')
+    expect(download).to_contain_text("2 片")
+    page.locator("#slideRange").fill("50")
+    expect(page.locator("#slidePosition")).to_have_text("滑出 50%")
+    page.click('[data-mount="quick"]')
+    for model, count in [("ipad-10", 4), ("air-13", 4)]:
         page.select_option("#presetSelect", model)
         expect(page.locator("#bezel_openings")).to_have_value("none")
         assert page.locator("#bezel_openings option[value=right]").evaluate("o => o.disabled")
@@ -116,6 +128,52 @@ def check(page):
         assert page.locator("#canvasWrap").bounding_box()["height"] >= 295
 
 
+def check_rack(page):
+    page.click("#rackBtn")
+    expect(page.locator("#rackCaption")).to_contain_text("目前版面")
+    expect(page.locator("#rackDimensions")).to_contain_text("144 × 164 × 82 mm")
+    expect(page.locator("#rackSpace")).to_contain_text("26.5 公分")
+    page.locator("#rackCount").fill("0")
+    expect(page.locator("#rackCaption")).to_have_text("空架")
+    page.locator("#rackCount").fill("6")
+    expect(page.locator("#rackShown")).to_have_text("6 片")
+    page.click("#rackLift")
+    expect(page.locator("#rackLift")).to_have_text("放回第 3 片")
+    expect(page.locator("#rackCaption")).to_have_text("向上提 6 公分")
+    page.click("#rackLift")
+    page.select_option("#rackSlots", "9")
+    expect(page.locator("#rackDimensions")).to_contain_text("144 × 239 × 82 mm")
+    page.select_option("#rackPrinter", "a1-mini")
+    expect(page.locator("#rackSlots")).to_have_value("6")
+    assert page.locator("#rackSlots option[value='9']").evaluate("option => option.disabled")
+    page.select_option("#rackSlots", "4")
+    page.fill("#rackThickness", "5")
+    expect(page.locator("#rackAlert")).to_contain_text("板厚")
+    expect(page.locator("#rackCount")).to_be_disabled()
+    page.fill("#rackThickness", "")
+    expect(page.locator("#rackDownload")).to_be_disabled()
+    page.fill("#rackThickness", "3")
+    expect(page.locator("#rackDimensions")).to_contain_text("144 × 114 × 82 mm")
+    expect(page.locator("#rackAlert")).to_be_hidden()
+    for button, name in [("rackGauge", "aac-rack-test-4mm.stl"),
+                         ("rackDownload", "aac-rack-4-slot-4mm.stl")]:
+        with page.expect_download() as saved:
+            page.click("#"+button)
+        assert saved.value.suggested_filename == name
+        stl = saved.value.path().read_bytes()
+        assert len(stl) == 84 + 50 * int.from_bytes(stl[80:84], "little")
+    with page.expect_popup() as popup:
+        page.click("#rackLabels")
+    labels = popup.value
+    expect(labels.locator(".decal.board")).to_have_count(4)
+    labels.fill("#prefix", "b")
+    labels.locator("#names input").first.fill("清潔用品")
+    expect(labels.locator(".decal.board").first).to_have_text("B1")
+    expect(labels.locator(".decal.rack").first).to_have_text("清潔用品")
+    labels.close()
+    page.click("#rackClose")
+
+
 def sample_grid(page, toolbar=False, blank=False):
     # Use a detached canvas for a full-resolution, synthetic screenshot.
     from base64 import b64decode
@@ -140,7 +198,7 @@ def sample_grid(page, toolbar=False, blank=False):
 
 if __name__ == "__main__":
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=which("chromium"))
+        browser = playwright.chromium.launch(executable_path=which("chromium"), args=["--enable-unsafe-swiftshader"])
         tab = browser.new_page()
         errors = []
         tab.on("pageerror", lambda error: errors.append(str(error)))

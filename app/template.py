@@ -32,10 +32,14 @@ def fit_template(payload: ModelRequest) -> str:
     dx, dy = (pw - w) / 2 - x0, (ph - footer - h) / 2 - y0
     holes = "".join(f'<polygon class="opening" points="{_points(ring)}"/>'
                     for ring in outline.interiors)
+    pads = "".join(f'<polygon class="pad" points="{_points(p.exterior)}" '
+                   'stroke="#b34e13" stroke-dasharray="1 .6"/>' for p in design.pads)
     # The dotted line continues the edge of the case under the tabs.
     frame = (f'<rect id="body" width="{width}" height="{height}" rx="{payload.corner_radius_mm}" '
              'stroke="#555" stroke-width=".16" stroke-dasharray=".5 1"/>'
              if payload.outer_width_mm is not None else "")
+    detail = ("橙色虛線為背面黏扣位置，請勿剪開" if pads else
+              f"虛線為螢幕亮起範圍　{sw:g} × {sh:g} mm　請逐孔試對")
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{pw:.4f}mm" height="{ph:.4f}mm"
   viewBox="0 0 {pw:.4f} {ph:.4f}" font-family="sans-serif" fill="#182b38">
   <title>AAC 導引板正面紙樣</title>
@@ -45,12 +49,12 @@ def fit_template(payload: ModelRequest) -> str:
     <polygon id="outline" points="{_points(outline.exterior)}"/>
     <rect id="screen" x="{left:.4f}" y="{top:.4f}" width="{sw:.4f}" height="{sh:.4f}"
       stroke="#086e6b" stroke-width=".2" stroke-dasharray="2 1.5"/>
-    {holes}
+    {holes}{pads}
   </g>
   <g transform="translate({(pw - 182) / 2:.4f} {ph - footer - margin})">
     <path id="ruler" d="M0 5 H50 M0 3 V7 M50 3 V7" fill="none" stroke="#111" stroke-width=".25"/>
     <text x="25" y="12" text-anchor="middle" font-size="3.4">用尺確認兩端相距 50 mm</text>
     <text x="58" y="6" font-size="3.9" font-weight="bold">導引板正面紙樣　列印 100%　關閉「符合頁面」</text>
-    <text x="58" y="12" font-size="3.4">虛線為螢幕亮起範圍　{sw:g} × {sh:g} mm　請逐孔試對</text>
+    <text x="58" y="12" font-size="3.4">{detail}</text>
   </g>
 </svg>"""

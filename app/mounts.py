@@ -5,6 +5,8 @@ from manifold3d import CrossSection, Manifold, OpType
 from shapely.affinity import affine_transform
 from shapely.geometry import LineString, Polygon, box
 
+from . import quick
+
 
 def side_tab(
     side: str, width: float, center_y: float, extension: float,
@@ -67,7 +69,7 @@ def _clip(
 def build_mesh(
     plate: Polygon, thickness: float, mount: str, tabs: list[Polygon],
     clip_depth: float | None, clip_wall: float, clip_lip: float, clearance: float,
-    ear_thickness: float,
+    ear_thickness: float, pads: list[Polygon] | None = None,
 ) -> trimesh.Trimesh:
     """Fuse overlapping mounts to the face plate, avoiding internal STL walls."""
     parts = [_extrude(plate, thickness)]
@@ -78,6 +80,9 @@ def build_mesh(
             _clip(tab, thickness, clip_depth, clip_wall, clip_lip, clearance)
             for tab in tabs
         )
+    elif mount == "quick":
+        for tab in tabs:
+            parts.extend((_extrude(tab, thickness), quick.wall(tab, thickness)))
     elif mount in ("ears", "strap"):
         height = min(thickness, ear_thickness) if mount == "ears" else thickness
         parts.extend(_extrude(tab, height) for tab in tabs)
@@ -85,6 +90,12 @@ def build_mesh(
         raise ValueError("不支援的固定方式")
 
     solid = Manifold.batch_boolean(parts, OpType.Add)
+    if pads:
+        for pad in pads:
+            if not plate.contains(pad.buffer(.8)):
+                raise ValueError("接縫與黏扣槽距離太近，請調整分件或板尺寸")
+            pocket = _extrude(pad, quick.SEAT_DEPTH + .1)
+            solid -= pocket.translate((0, 0, thickness - quick.SEAT_DEPTH))
     if len(solid.decompose()) != 1:
         raise ValueError("固定片與板子未連接，請調整固定位置或外框圓角")
     # Check the same single-precision coordinates used by binary STL.

@@ -1,5 +1,5 @@
 """Translate normalized screen coordinates into millimetres, once for all outputs."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -7,6 +7,7 @@ from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 
 from .mounts import build_mesh, side_tab
+from . import quick
 
 # Apple specifications: https://www.apple.com/tw/ipad/compare/
 # Nominal landscape active area at 264 ppi. Enclosures are bare-device dimensions.
@@ -54,7 +55,10 @@ class ModelRequest(BaseModel):
     corner_guard_mm: float = Field(default=0, ge=0, le=25)
 
     ears: bool = False  # Compatibility with the original API.
-    mount: Literal["none", "ears", "strap", "clips"] | None = None
+    mount: Literal["none", "ears", "strap", "clips", "quick"] | None = None
+    stop_position_pct: float = Field(default=23, ge=15, le=27)
+    pad_inset_mm: float | None = Field(default=None, ge=4.2, le=100)
+    pad_thickness_mm: float = Field(default=1.6, ge=1.2, le=2.5)
     ear_thickness_mm: float = Field(default=0.8, ge=0.2, le=3)
     ear_extension_mm: float = Field(default=16, ge=6, le=20)
     ear_height_mm: float = Field(default=18, ge=10, le=24)
@@ -103,6 +107,13 @@ def dimensions(req):
 def make_tabs(req, mount, width, height):
     if mount == "none":
         return []
+    if mount == "quick":
+        if req.outer_width_mm is None:
+            raise ValueError("快拆擋片需要機身或保護殼的完整外寬、外高")
+        if not .2 <= req.clearance_mm <= 1:
+            raise ValueError("快拆每側間隙請設 0.2 至 1 mm，避免卡住或晃動過大")
+        return quick.locator_tabs(width, height, req.corner_radius_mm, req.clearance_mm,
+                                  req.stop_position_pct)
     if mount == "clips":
         if req.outer_width_mm is None or req.clip_depth_mm is None:
             raise ValueError("側扣需要含殼外寬、外高和厚度")
@@ -146,12 +157,13 @@ class Design:
     thickness: float
     mount: str
     tabs: list[Polygon]
+    pads: list[Polygon] = field(default_factory=list)
 
     def mesh(self):
         r = self.req
         return build_mesh(self.plate, self.thickness, self.mount, self.tabs,
                           r.clip_depth_mm, r.clip_wall_mm, r.clip_lip_mm,
-                          r.clearance_mm, r.ear_thickness_mm)
+                          r.clearance_mm, r.ear_thickness_mm, self.pads)
 
     def svg(self):
         # A single outline with true holes avoids laser cuts through overlapping tabs.
@@ -230,7 +242,14 @@ def plan(req: ModelRequest) -> Design:
         plate = plate.difference(unary_union(cutouts))
         if not isinstance(plate, Polygon) or not plate.is_valid or plate.is_empty:
             raise ValueError("孔位分割了板子，請調整重疊的孔位")
-    return Design(req, plate, thickness, mount, tabs)
+    pads = []
+    if mount == "quick":
+        if thickness < quick.SEAT_DEPTH + 1.6:
+            raise ValueError("快拆黏扣淺槽深 1 mm，板厚請至少 2.6 mm")
+        pads = quick.pad_seats(width, height, (sw, sh, left, top), req.pad_inset_mm)
+        if any(not plate.contains(seat.buffer(1)) for seat in pads):
+            raise ValueError("黏扣位置與孔位或外緣太接近，請核對邊框、螢幕偏移或 Home 位置")
+    return Design(req, plate, thickness, mount, tabs, pads)
 
 
 def build_plate(payload: ModelRequest):
