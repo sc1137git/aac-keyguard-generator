@@ -22,6 +22,14 @@ def check(page):
     expect(page.locator("#holeCount")).to_have_text("20 個孔")
     page.click("#undoBtn")
     expect(page.locator("#holeCount")).to_have_text("21 個孔")
+    expect(page.locator("#bezel_openings")).to_have_value("right")
+    expect(page.locator("#tabletBase")).to_be_visible()
+    editor = page.locator("#editorCanvas").bounding_box()
+    device = page.locator("#tabletBase").bounding_box()
+    assert abs(editor["width"] / device["width"] - 207.82 / 250.6) < .001
+    page.uncheck("#showDevice")
+    expect(page.locator("#tabletBase")).to_be_hidden()
+    page.check("#showDevice")
     page.check("#mask")
     page.fill("#corner_guard_mm", "11")
     page.click("#zoomBtn")
@@ -29,9 +37,12 @@ def check(page):
     page.keyboard.press("Escape")
     with page.expect_download() as saved, page.expect_response("**/api/template") as response:
         page.click("#templateBtn")
-    assert response.value.request.post_data_json["corner_guard_mm"] == 11
+    payload = response.value.request.post_data_json
+    assert payload["corner_guard_mm"] == 11
+    assert payload["bezel_openings"] == "right" and payload["home_inset_mm"] == 10.7
+    assert payload["bezel_diameter_mm"] == 15
     content = saved.value.path().read_text()
-    assert content.count('class="opening"') == 21
+    assert content.count('class="opening"') == 22  # Includes the physical Home button outside the screenshot.
     assert 'id="ruler"' in content
     page.set_input_files("#imageInput", {
         "name": "blank.png", "mimeType": "image/png", "buffer": sample_grid(page, blank=True),
@@ -43,12 +54,25 @@ def check(page):
     page.click("#sampleBtn")
     expect(download).to_be_enabled()
     expect(page.locator("#fit")).to_have_text("可整片列印")
+    expect(page.locator("#holeCount")).to_have_text("13 個孔")
+    expect(page.locator("#modelCanvas")).to_be_visible()
+    page.locator("#slideRange").fill("50")
+    expect(page.locator("#slidePosition")).to_have_text("滑出 50%")
+    for angle in ["frontView", "sideView", "backView", "resetView"]:
+        page.click("#" + angle)
+    expect(page.locator("#slidePosition")).to_have_text("已套合")
+    page.click("#rotate")
+    expect(page.locator("#bezel_openings")).to_have_value("bottom")
+    page.click("#rotate")
+    expect(page.locator("#bezel_openings")).to_have_value("right")
     page.fill("#bed_margin_mm", "2")
     expect(download).to_contain_text("2 片")
     page.fill("#bed_margin_mm", "0")
     page.select_option("#printer", "a1-mini")
     for model, count in [("ipad-10", 2), ("air-13", 4)]:
         page.select_option("#presetSelect", model)
+        expect(page.locator("#bezel_openings")).to_have_value("none")
+        assert page.locator("#bezel_openings option[value=right]").evaluate("o => o.disabled")
         expect(download).to_be_enabled()
         expect(download).to_contain_text(f"{count} 片")
         with page.expect_download() as saved:
@@ -70,6 +94,11 @@ def check(page):
         expect(page.locator("#" + button)).to_be_disabled()
     routes.pop().continue_()
     expect(page.locator("#holeCount")).to_have_text("20 個孔")
+    expect(download).to_be_enabled()
+    page.click("#rotate")
+    expect(download).to_be_disabled()
+    expect(page.locator("#templateBtn")).to_be_disabled()
+    page.click("#rotate")
     expect(download).to_be_enabled()
     selected_width = page.input_value("#holeWidthInput")
     assert selected_width

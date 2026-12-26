@@ -45,8 +45,9 @@ class ModelRequest(BaseModel):
     outer_height_mm: float | None = Field(default=None, ge=20, le=1200)
     screen_left_mm: float | None = Field(default=None, ge=0, le=1200)
     screen_top_mm: float | None = Field(default=None, ge=0, le=1200)
-    bezel_openings: Literal["none", "sides", "ends"] = "none"
+    bezel_openings: Literal["none", "sides", "ends", "right", "left", "top", "bottom"] = "none"
     bezel_diameter_mm: float = Field(default=6, ge=3, le=20)
+    home_inset_mm: float | None = Field(default=None, ge=0, le=1200)
     holes: list[Hole] = Field(default_factory=list, max_length=600)
     body_thickness_mm: float | None = Field(default=None, ge=1, le=10)
     corner_radius_mm: float = Field(default=6, ge=0, le=50)
@@ -174,23 +175,33 @@ def plan(req: ModelRequest) -> Design:
     plate = rounded_plate(width, height, req.corner_radius_mm)
     tabs = make_tabs(req, mount, width, height)
     cutouts = []
-    if req.bezel_openings != "none":
-        # Locate the hardware relative to the outer case, independent of the AAC grid.
-        if req.bezel_openings == "sides":
-            right = width - left - sw
+    side = req.bezel_openings
+    if side != "none":
+        # Keep the original paired openings centred on the case. A single
+        # Home button instead follows the screen, even in an asymmetric case.
+        right, bottom = width - left - sw, height - top - sh
+        radius = req.bezel_diameter_mm / 2
+        if side == "sides":
             centers = [(left / 2, height / 2), (width - right / 2, height / 2)]
-            available = min(left, right)
-        else:
-            bottom = height - top - sh
+            clearance = min(left, right) / 2
+        elif side == "ends":
             centers = [(width / 2, top / 2), (width / 2, height - bottom / 2)]
-            available = min(top, bottom)
-        if available < req.bezel_diameter_mm + 2 - 1e-7:
-            raise ValueError("邊框圓孔與螢幕、板邊各須保留 1 mm，請檢查外尺寸、孔位方向或縮小孔徑")
+            clearance = min(top, bottom) / 2
+        else:
+            margin = {"left": left, "right": right, "top": top, "bottom": bottom}[side]
+            inset = margin / 2 if req.home_inset_mm is None else req.home_inset_mm
+            clearance = min(inset, margin - inset)
+            if side in ("left", "right"):
+                centers = [(left - inset if side == "left" else left + sw + inset, top + sh / 2)]
+            else:
+                centers = [(left + sw / 2, top - inset if side == "top" else top + sh + inset)]
+        if clearance < radius + 1 - 1e-7:
+            raise ValueError("邊框圓孔與螢幕、板邊各須保留 1 mm，請檢查外尺寸、圓心位置或縮小孔徑")
         for x, y in centers:
             center = Point(width - x if mount == "ears" else x, y)
-            radius = req.bezel_diameter_mm / 2
             cut = center.buffer(radius, quad_segs=24)
-            if plate.boundary.distance(center) < radius + 1 - 1e-7 or any(t.intersects(cut) for t in tabs):
+            if (not plate.contains(center) or plate.boundary.distance(center) < radius + 1 - 1e-7
+                    or any(t.intersects(cut) for t in tabs)):
                 raise ValueError("邊框圓孔太靠近圓角或固定點，請調整圓角、孔徑或固定位置")
             cutouts.append(cut)
     # Only the inward quadrant intersects the active area. Anchor it at the

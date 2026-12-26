@@ -52,18 +52,25 @@
             <p>從外緣量到亮起區域。兩邊邊框不等寬時，請填入實測值。</p>
           </details>
           <details id="bezel">
-            <summary>鏡頭與 Home 鍵開孔</summary>
+            <summary>實體 Home 與邊框開孔 <small id="bezelSummary"></small></summary>
             <div class="pair">
               <label>開孔位置
                 <select id="bezel_openings">
+                  <option value="right">Home 在右</option>
+                  <option value="left">Home 在左</option>
+                  <option value="bottom">Home 在下</option>
+                  <option value="top">Home 在上</option>
                   <option value="none">不開孔</option>
-                  <option value="sides">左右兩側</option>
-                  <option value="ends">上下兩側</option>
+                  <option value="sides">左右雙孔</option>
+                  <option value="ends">上下雙孔</option>
                 </select>
               </label>
               <label id="diameterField">直徑<input id="bezel_diameter_mm" type="number" min="3" max="20" value="15"></label>
             </div>
-            <p>在兩側邊框中央各開一孔。位置與直徑請先比對實機，未開孔時板子會蓋住邊框。</p>
+            <label id="homeField">螢幕亮區邊緣至 Home 中心
+              <input id="home_inset_mm" min="0" max="1200" type="number" placeholder="邊框中線">
+            </label>
+            <p id="homeHint"></p>
           </details>
         </div>
       </section>
@@ -135,6 +142,7 @@
             <button id="previewViewBtn">平面預覽</button>
             <button id="modelViewBtn" aria-pressed="true">3D 預覽</button>
           </div>
+          <label class="check" id="deviceToggle"><input type="checkbox" id="showDevice" checked>顯示虛擬 iPad</label>
           <div class="row">
             <input id="imageInput" type="file" accept="image/*" hidden>
             <button id="replaceImageBtn" class="upload">
@@ -155,13 +163,18 @@
             <h2>從溝通板截圖開始</h2>
             <p>拖入或貼上完整的 iPad 截圖，自動辨識按鈕和工具列。</p>
             <button class="primary" id="uploadBtn">上傳 AAC 截圖</button>
-            <button class="link" id="sampleBtn">試用 4 × 3 範例</button>
+            <button class="link" id="sampleBtn">試看 iPad 側扣與 4 × 3 範例</button>
           </div>
-          <canvas id="editorCanvas" hidden aria-label="編輯螢幕孔位"></canvas>
-          <img id="flatPreview" alt="板子正面投影" hidden>
+          <div id="tabletStage" hidden>
+            <canvas id="tabletBase" aria-label="虛擬平板機身和螢幕"></canvas>
+            <img id="flatPreview" alt="導引板正面投影" hidden>
+            <canvas id="editorCanvas" hidden aria-label="編輯螢幕孔位"></canvas>
+          </div>
           <canvas hidden id="modelCanvas" tabindex="0" aria-label="立體模型，拖曳旋轉，方向鍵旋轉，加減鍵縮放" ></canvas>
-          <span class="badge" id="holeCount"></span>
-          <button id="resetView" hidden>重設視角</button>
+          <span class="badge" id="counts"><span id="holeCount"></span><span id="hardwareCount"></span></span>
+          <div id="angles" role="group" aria-label="3D 視角" hidden>
+            <button id="frontView">正面</button><button id="sideView">側面</button><button id="backView">背面</button><button id="resetView">重設</button>
+          </div>
           <div id="viewHint"></div>
           <div id="renderError" role="alert" hidden></div>
         </div>
@@ -169,14 +182,23 @@
           <span>成品外尺寸 <strong id="outputSize">—</strong></span>
           <span id="status" role="status">請保留完整螢幕範圍，避免孔位偏移</span>
         </div>
+        <div id="slideTools" hidden>
+          <label for="slideRange">側扣試裝</label>
+          <input type="range" min="0" max="100" step="1" id="slideRange" value="0" aria-label="滑出虛擬 iPad 的比例">
+          <output id="slidePosition" for="slideRange">已套合</output>
+          <button id="slideReset">套回</button>
+          <small>僅示意滑入方向，請實測按鍵和凸出鏡頭的間隙。</small>
+        </div>
         <div id="imageTools" hidden>
-          <label id="toolbarField" hidden>上方工具列
+          <button id="barBtn">框選溝通列</button>
+          <label id="toolbarField" hidden>溝通列
             <select id="toolbarSelect">
               <option value="long">整條長孔</option>
               <option value="keys">各按鈕分孔</option>
               <option value="none">不開孔</option>
             </select>
           </label>
+          <label class="check" id="keyboardField" hidden><input type="checkbox" id="includeKeyboard">鍵盤分孔</label>
           <label class="check" id="dashedField" hidden><input type="checkbox" id="includeDashed" checked>虛線格開孔</label>
           <label class="check"><input type="checkbox" id="mask">模擬遮板</label>
           <label title="從螢幕右下角量起的圓弧半徑。0 表示不遮擋，試用前請核對按鈕是否仍可觸及。">右下遮擋半徑
@@ -236,11 +258,13 @@
         <label>邊距 mm<input id="margin" type="number" min="0.5" max="500" step="any" value="6" required></label>
         <label>孔間距 mm<input id="gap" type="number" min="0.5" max="500" step="any" value="5" required></label>
       </div>
+      <label class="check" id="gridBarField"><input type="checkbox" id="gridBar" checked>在格線上方加一條溝通列長孔</label>
       <p id="gridError" role="alert"></p>
       <div class="actions"><button type="button" id="cancelGrid">取消</button><button class="primary">套用格線</button></div>
     </form>
   </dialog>
   <script src="/static/viewer.js"></script>
+  <script src="/static/tablet.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

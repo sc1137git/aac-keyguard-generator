@@ -14,7 +14,7 @@ from .design import PRESETS, ModelRequest, build_plate, plan
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="AAC Keyguard Generator", version="0.6.0")
+app = FastAPI(title="AAC Keyguard Generator", version="0.7.0")
 
 
 @app.get("/api/health")

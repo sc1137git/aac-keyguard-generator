@@ -33,8 +33,38 @@ def test_bezels_need_one_mm_border(direction, diameter):
         plan(ModelRequest(**CASE, bezel_openings=direction, bezel_diameter_mm=diameter))
 
 
+@pytest.mark.parametrize("side, inset, x, y", [
+    ("left", None, 4, 92), ("right", None, 114, 92),
+    ("top", None, 58, 6), ("bottom", None, 58, 181),
+    ("right", 4, 112, 92), ("right", 8, 116, 92),
+    ("top", 5, 58, 7), ("bottom", 14, 58, 186),
+])
+@pytest.mark.parametrize("mount", ["none", "ears"])
+def test_single_home_follows_active_area(side, inset, x, y, mount):
+    req = ModelRequest(**CASE, bezel_openings=side, home_inset_mm=inset, mount=mount)
+    (ring,) = plan(req).plate.interiors
+    if mount == "ears":
+        x = req.outer_width_mm - x
+    assert ring.bounds == pytest.approx((x - 3, y - 3, x + 3, y + 3))
+
+
+@pytest.mark.parametrize("side, inset", [
+    ("right", 3.99), ("right", 8.01), ("left", 0), ("bottom", 100), ("top", 8.1),
+])
+def test_single_home_requires_space_on_both_sides(side, inset):
+    with pytest.raises(ValueError, match="1 mm"):
+        plan(ModelRequest(**CASE, bezel_openings=side, home_inset_mm=inset))
+
+
+def test_single_home_does_not_depend_on_opposite_margin():
+    req = ModelRequest(**CASE, bezel_openings="right", bezel_diameter_mm=10)
+    (ring,) = plan(req).plate.interiors
+    assert ring.bounds == pytest.approx((109, 87, 119, 97))
+
+
 @pytest.mark.parametrize("model, direction, diameter, count", [
     ("ipad-9", "sides", 15, 2),
+    ("ipad-9", "right", 15, 2),
     ("air-13", "ends", 6, 4),
 ])
 def test_split_stls_preserve_bezel_openings(model, direction, diameter, count):

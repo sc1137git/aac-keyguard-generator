@@ -102,7 +102,7 @@ def find_buttons(image: np.ndarray) -> list[tuple[float, float, float, float]]:
     contrast = cv2.max(cv2.max(b, g), r)
     # A stronger threshold separates outlines bridged by JPEG noise. Compare
     # complete groups by area, so many tiny symbols cannot outvote actual keys.
-    groups = [_grid(cv2.compare(contrast, t, cv2.CMP_GE)) for t in (60, 10)]
+    groups = [_grid(cv2.compare(contrast, t, cv2.CMP_GE)) for t in (60, 23, 10)]
     if max(map(_coverage, groups)) < .45:
         # Faint shadows on dark or white themes may differ by just a few levels.
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)

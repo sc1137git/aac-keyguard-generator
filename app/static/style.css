@@ -70,14 +70,24 @@ details[open] summary:before {transform:rotate(90deg)}
 }
 .canvas-wrap.dragging {outline:3px dashed var(--teal);outline-offset:-4px}
 canvas {display:block;touch-action:none}
-#editorCanvas,#flatPreview {max-width:94%;max-height:calc(100% - 85px);background:#fff;box-shadow:0 2px 12px #0f354421;object-fit:contain}
-#flatPreview {width:94%;height:calc(100% - 85px);object-fit:contain;background:transparent;box-shadow:none}
+#tabletStage {position:relative;flex:none;filter:drop-shadow(0 4px 6px #162f4529)}
+#tabletStage>* {position:absolute}
+#tabletBase,#flatPreview {pointer-events:none}
+#tabletStage.device #flatPreview {opacity:.82;filter:drop-shadow(0 1px 2px #0b293c80)}
+#editorCanvas {background:white}
+#tabletStage.device #editorCanvas {background:transparent}
+#angles {display:flex;gap:3px;position:absolute;right:12px;top:12px;z-index:1}
+#angles button {min-height:32px;font-size:12px;padding:4px 9px}
+#deviceToggle {margin:0}
+#homeField {margin-top:8px}
+#hardwareCount {color:var(--teal)}
+#bezelSummary {color:var(--teal);font-weight:600}
 #modelCanvas {width:100%;height:100%;position:absolute;inset:0;cursor:grab}
 #modelCanvas:active {cursor:grabbing}
-.badge,#resetView,#viewHint,#renderError {position:absolute;z-index:1;font-size:12px}
-.badge,#resetView {top:13px;border:1px solid #d5e1e7;border-radius:8px;line-height:18px;min-height:32px;padding:6px 10px;background:#ffffffed}
+.badge,#viewHint,#renderError {position:absolute;z-index:1;font-size:12px}
+.badge {top:13px;border:1px solid #d5e1e7;border-radius:8px;line-height:18px;min-height:32px;padding:6px 10px;background:#ffffffed}
 .badge {left:15px;pointer-events:none}
-#resetView {right:15px}
+
 #viewHint {bottom:9px;left:50%;transform:translateX(-50%);color:var(--muted);text-align:center;pointer-events:none;width:max-content;max-width:95%;padding:3px 9px;background:#eef4f7ed;border-radius:6px}
 #renderError {max-width:86%;background:#fff5e5;color:#874314;padding:10px 16px;border:1px solid #f5c591;border-radius:10px;font-size:14px}
 .canvas-footer {font-size:12px;color:var(--muted);padding-block:12px}
@@ -130,9 +140,10 @@ dialog::backdrop {background:#0c2c4366}
   .view-toggle {width:100%}
   .view-toggle button {flex:1}
   .canvas-toolbar .row,button.upload {width:100%}
-  .badge,#resetView {top:7px}
+  .badge {top:7px}
   .badge {left:8px}
-  #resetView {right:8px}
+  #angles {right:7px;top:7px;gap:2px}
+  #angles button {padding-inline:6px}
   .canvas-footer {gap:4px}
   .size-edit {flex-wrap:wrap}
   .size-edit input {width:65px}
@@ -167,7 +178,7 @@ dialog::backdrop {background:#0c2c4366}
 #imageTools {display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:8px 16px;border-top:1px solid var(--line)}
 #imageTools label,#imageTools select {flex-direction:row;align-items:center;font-size:13px;white-space:nowrap}
 #imageTools select,#imageTools button {min-height:32px;padding:4px 9px;width:auto;font-size:13px}
-#imageTools button {margin-left:auto}
+#regionBtn {margin-left:auto}
 #imageTools .check,.edit-row .check {margin:0}
 .tools-title {justify-content:flex-start}
 .tools-title .row {margin-left:auto}
@@ -184,3 +195,18 @@ dialog::backdrop {background:#0c2c4366}
 .canvas-wrap.enlarged {position:fixed;inset:0;z-index:10;height:100dvh;min-height:0;flex:none}
 #imageTools [aria-pressed=true],#zoomBtn[aria-pressed=true] {background:var(--teal);color:white}
 @media(max-width:510px){#zoomBtn {top:7px;right:8px}}
+
+@media(max-width:510px) {
+  .canvas-toolbar .row {width:auto;margin-left:auto}
+  .badge {padding-inline:6px}
+}
+@media(max-width:375px) {
+  #canvasWrap.model #hardwareCount {display:none}
+}
+
+#slideTools {display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:6px 16px 10px}
+#slideTools label {font-weight:600;color:var(--ink);font-size:13px}
+#slideTools output {width:76px;font-size:12px;color:var(--teal);text-align:center}
+#slideRange {accent-color:var(--teal);width:auto;min-width:64px;flex:1;padding:0;cursor:pointer}
+#slideReset {min-height:30px;padding:3px 9px;font-size:12px}
+@media(max-width:960px) {#slideTools small {width:100%}}
