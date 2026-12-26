@@ -3,125 +3,212 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AAC Keyguard 產生器</title>
+  <link rel="icon" href="data:,">
+  <title>AAC Keyguard 導引板設計</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <main class="app-shell">
-    <header class="topbar">
-      <div>
-        <div class="eyebrow">AAC 工具</div>
-        <h1>Keyguard 產生器</h1>
-        <p>上傳 AAC 截圖，自動辨識孔位後直接修正並輸出 SVG / STL。</p>
-      </div>
-      <div class="status" id="status">自動辨識版</div>
-    </header>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="currentColor"/><path fill="white" d="M8 9h10v10H8zm14 0h10v10H22zM8 23h10v8H8z"/><circle cx="27" cy="27" r="5" fill="#8df1ce"/></svg>
+      <h1>AAC Keyguard <span>導引板設計</span></h1>
+    </div>
+    <div class="exports">
+      <button id="svgBtn">下載 SVG</button>
+      <button class="primary" id="stlBtn" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>下載 STL
+      </button>
+    </div>
+  </header>
 
-    <section class="workspace">
-      <aside class="panel controls">
-        <section class="control-section">
-          <h2>1. iPad 尺寸</h2>
-          <label>iPad 型號
-            <select id="presetSelect"></select>
-          </label>
-          <div class="size-card compact-card">
-            <span>實體螢幕範圍</span>
-            <strong id="screenSize">—</strong>
-          </div>
-        </section>
-
-        <section class="control-section">
-          <h2>2. Keyguard 設定</h2>
-          <label class="toggle-row">
-            <input id="earsToggle" type="checkbox" />
-            <span>加固定耳朵</span>
-          </label>
-          <label>主體厚度
-            <div class="unit-input"><input id="bodyThicknessInput" type="number" min="1" max="10" step="0.1" value="3"><span>mm</span></div>
-          </label>
-          <label id="earThicknessRow" hidden>耳朵厚度
-            <div class="unit-input"><input id="earThicknessInput" type="number" min="0.2" max="3" step="0.1" value="0.8"><span>mm</span></div>
-          </label>
-          <label>外框四角圓角
-            <div class="unit-input"><input id="cornerRadiusInput" type="number" min="0" max="20" step="0.5" value="6"><span>mm</span></div>
-          </label>
-          <div class="hint" id="thicknessHint">主體厚度可自行調整</div>
-        </section>
-
-        <section class="control-section">
-          <h2>3. 手動修正</h2>
-          <div class="tool-grid three-tools">
-            <button id="drawModeBtn" class="tool-btn" type="button">＋ 新增孔位</button>
-            <button id="selectModeBtn" class="tool-btn active" type="button">調整孔位</button>
-            <button id="deleteModeBtn" class="tool-btn danger" type="button">刪除孔位</button>
-          </div>
-          <div class="tool-hint" id="toolHint">點孔位可調整大小；拖曳孔位時也會自動對齊。</div>
-          <div class="align-note"><i></i> 藍色線＝邊緣／中心吸附對齊</div>
-
-          <div class="selected-card" id="selectedCard">
-            <div class="selected-title">選取孔位 <strong id="selectedLabel">—</strong></div>
-            <div class="size-edit-grid">
-              <label>寬度 mm<input id="holeWidthInput" type="number" min="1" step="0.1" disabled></label>
-              <label>高度 mm<input id="holeHeightInput" type="number" min="1" step="0.1" disabled></label>
-            </div>
-            <div class="nudge-grid">
-              <button id="smallerBtn" class="secondary" disabled>縮小 0.5</button>
-              <button id="largerBtn" class="secondary" disabled>放大 0.5</button>
-            </div>
-          </div>
-
-          <div class="button-row">
-            <button id="clearBtn" class="secondary">清空孔位</button>
-            <button id="undoBtn" class="secondary">復原</button>
-          </div>
-        </section>
-
-        <section class="control-section export-section">
-          <h2>4. 匯出</h2>
-          <div class="button-row export-row">
-            <button id="svgBtn">下載 SVG</button>
-            <button id="stlBtn">下載 STL</button>
-          </div>
-        </section>
-      </aside>
-
-      <section class="canvas-panel">
-        <div class="canvas-toolbar">
-          <div class="canvas-title">
-            <strong>孔位編修</strong>
-            <span id="holeCount">0 個孔</span>
-          </div>
-          <div class="view-toggle" role="group" aria-label="畫面切換">
-            <button id="sourceViewBtn" class="view-btn active" type="button">原圖＋孔位</button>
-            <button id="previewViewBtn" class="view-btn" type="button">黑白預覽</button>
-          </div>
-          <div class="toolbar-actions">
-            <button id="autoDetectBtn" class="replace-image-btn" type="button">重新自動辨識</button>
-            <button id="replaceImageBtn" class="replace-image-btn" type="button">更換截圖</button>
-          </div>
+  <main class="workspace">
+    <aside class="panel controls" aria-label="設計參數">
+      <section>
+        <h2><span>01</span>裝置尺寸 <small>單位 mm</small></h2>
+        <div class="row">
+          <select id="presetSelect" aria-label="選擇裝置">
+            <option value="custom">自訂裝置</option>
+          </select>
+          <button id="saveDevice" title="儲存到這個瀏覽器">儲存裝置</button>
         </div>
-
-        <div class="canvas-wrap empty" id="canvasWrap">
-          <input id="imageInput" class="hidden-file-input" type="file" accept="image/*" />
-          <canvas id="editorCanvas"></canvas>
-          <button class="empty-state" id="emptyState" type="button">
-            <span class="upload-icon">＋</span>
-            <strong>點這裡上傳 AAC 截圖</strong>
-            <span>上傳後會自動辨識實心按鈕與虛線預留格</span>
-            <small>也可以把圖片直接拖到這裡</small>
-          </button>
+        <p>預設為裸機。使用保護殼時，請改填實測外寬、外高與厚度。</p>
+        <div class="subtitle">螢幕亮起範圍 <button id="rotate" class="link">⇄ 交換寬高</button></div>
+        <div class="pair">
+          <label>螢幕寬<input id="width_mm" type="number" min="20" max="1000" value="207.82"></label>
+          <label>螢幕高<input id="height_mm" type="number" min="20" max="1000" value="155.86"></label>
         </div>
-
-        <div class="canvas-footer">
-          <span id="mirrorNote">無耳朵：不鏡像</span>
-          <span>主體 <strong id="bodyThickness">3 mm</strong></span>
-          <span>耳朵 <strong id="earThickness">—</strong></span>
-          <span id="flowText">正常生成</span>
+        <label class="check"><input type="checkbox" id="outer" checked>板子延伸到機身或保護殼外緣</label>
+        <div id="outerFields">
+          <div class="pair">
+            <label>含殼外寬<input id="outer_width_mm" type="number" min="20" max="1200" value="250.6"></label>
+            <label>含殼外高<input id="outer_height_mm" type="number" min="20" max="1200" value="174.1"></label>
+          </div>
+          <details id="offsets">
+            <summary>螢幕位置 <small>預設置中</small></summary>
+            <div class="pair">
+              <label>螢幕左距<input id="screen_left_mm" type="number" min="0" max="1200" placeholder="自動"></label>
+              <label>螢幕上距<input id="screen_top_mm" type="number" min="0" max="1200" placeholder="自動"></label>
+            </div>
+            <p>從外緣量到亮起區域。兩邊邊框不等寬時，請填入實測值。</p>
+          </details>
+          <details id="bezel">
+            <summary>鏡頭與 Home 鍵開孔</summary>
+            <div class="pair">
+              <label>開孔位置
+                <select id="bezel_openings">
+                  <option value="none">不開孔</option>
+                  <option value="sides">左右兩側</option>
+                  <option value="ends">上下兩側</option>
+                </select>
+              </label>
+              <label id="diameterField">直徑<input id="bezel_diameter_mm" type="number" min="3" max="20" value="15"></label>
+            </div>
+            <p>在兩側邊框中央各開一孔。位置與直徑請先比對實機，未開孔時板子會蓋住邊框。</p>
+          </details>
         </div>
       </section>
-    </section>
-  </main>
+      <section>
+        <h2><span>02</span>固定方式</h2>
+        <div class="mounts" role="group" aria-label="固定方式">
+          <button data-mount="none"><svg viewBox="0 0 32 24"><rect x="5" y="4" width="22" height="16" rx="2"/></svg>無扣具</button>
+          <button data-mount="clips" aria-pressed="true"><svg viewBox="0 0 32 24"><path d="M9 18H3V6h26v12h-6M7 10h18v4H7z"/></svg>側扣</button>
+          <button data-mount="strap"><svg viewBox="0 0 32 24"><rect x="8" y="3" width="16" height="18" rx="2"/><path d="M8 6H2v12h6m16 0h6V6h-6M5 9v6m22-6v6"/></svg>穿帶孔</button>
+          <button data-mount="ears"><svg viewBox="0 0 32 24"><rect x="8" y="3" width="16" height="18" rx="2"/><path d="M8 5H2v5h6m0 4H2v5h6m16 0h6v-5h-6m0-4h6V5h-6"/></svg>平耳</button>
+        </div>
+        <p id="mountNote"></p>
+        <div id="clipFields">
+          <div class="pair">
+            <label>含殼厚度<input id="clip_depth_mm" type="number" min="3" max="80" value="7.5"></label>
+            <label>預留間隙<input id="clearance_mm" type="number" min="0" max="3" value="0.5"></label>
+          </div>
+          <details>
+            <summary>側扣細部尺寸</summary>
+            <div class="pair">
+              <label>扣寬<input id="clip_width_mm" type="number" min="6" max="50" value="14"></label>
+              <label>扣壁厚<input id="clip_wall_mm" type="number" min="1" max="5" value="2"></label>
+              <label>背勾長<input id="clip_lip_mm" type="number" min="1" max="15" value="3"></label>
+            </div>
+            <p>間隙會加在左、右和背面各一次。背勾從扣壁內側量起，需長於間隙。</p>
+          </details>
+        </div>
+        <label id="strapFields" hidden>穿帶孔長度（孔寬 3.5 mm）<input id="strap_length_mm" type="number" min="6" max="50" value="20"></label>
+        <label id="earFields" hidden>平耳厚度<input id="ear_thickness_mm" type="number" min="0.2" max="3" value="0.8"></label>
+        <details id="positions">
+          <summary>上下固定位置</summary>
+          <div class="pair">
+            <label>上排中心距上緣<input id="mount_top_mm" type="number" min="0.01" max="1200" placeholder="自動"></label>
+            <label>下排中心距下緣<input id="mount_bottom_mm" type="number" min="0.01" max="1200" placeholder="自動"></label>
+          </div>
+          <p>左右各兩個固定點。請避開按鍵、插孔及鏡頭。</p>
+        </details>
+      </section>
+      <section>
+        <h2><span>03</span>板身</h2>
+        <div class="pair">
+          <label>板厚<input id="body_thickness_mm" type="number" min="1" max="10" value="3"></label>
+          <label>圓角半徑<input id="corner_radius_mm" type="number" min="0" max="50" value="6"></label>
+        </div>
+        <div class="pair">
+          <label>拼接榫單側間隙<input id="joint_gap_mm" type="number" min="0.1" max="0.5" value="0.2"></label>
+          <label>平台每邊預留<input id="bed_margin_mm" type="number" min="0" max="15" value="0"></label>
+        </div>
+        <p>拼接間隙 0.2 mm 為 PLA 試印起點。加大平台留邊可為裙邊或底邊騰出空間，系統會重新分件。</p>
+        <p>請先試印確認鬆緊。保護殼若高出螢幕，請一併計入厚度。</p>
+      </section>
+    </aside>
 
+    <div class="right">
+      <section class="panel canvas-panel">
+        <div class="printer">
+          <div class="printer-select">
+            <label for="printer">PLA 列印</label>
+            <select id="printer">
+              <option value="a1">A1 · 256 × 256 mm</option>
+              <option value="a1-mini">A1 mini · 180 × 180 mm</option>
+            </select>
+          </div>
+          <span id="fit" role="status">計算排版中…</span>
+        </div>
+        <div class="canvas-toolbar">
+          <div class="view-toggle" role="group" aria-label="預覽模式">
+            <button id="sourceViewBtn">孔位編修</button>
+            <button id="previewViewBtn">平面預覽</button>
+            <button id="modelViewBtn" aria-pressed="true">3D 預覽</button>
+          </div>
+          <div class="row">
+            <input id="imageInput" type="file" accept="image/*" hidden>
+            <button id="replaceImageBtn" class="upload">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>上傳 AAC 截圖
+            </button>
+          </div>
+        </div>
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="editorCanvas" hidden aria-label="編輯螢幕孔位"></canvas>
+          <img id="flatPreview" alt="板子正面投影" hidden>
+          <canvas id="modelCanvas" tabindex="0" aria-label="立體模型，拖曳旋轉，方向鍵旋轉，加減鍵縮放" ></canvas>
+          <span class="badge" id="holeCount"></span>
+          <button id="resetView">重設視角</button>
+          <div id="viewHint"></div>
+          <div id="renderError" role="alert" hidden></div>
+        </div>
+        <div class="canvas-footer">
+          <span>成品外尺寸 <strong id="outputSize">—</strong></span>
+          <span id="status" role="status">範例格線，可上傳截圖取代</span>
+        </div>
+        <div class="warning" id="printWarning" hidden></div>
+        <div id="assembly" hidden>
+          <div class="row">
+            <button id="explode">分開檢視</button>
+            <span id="partsList"></span>
+          </div>
+          <p>每片各印一盤，平面朝下。先試合定位榫，垂直壓合後再黏合，等膠完全固化再裝機。</p>
+        </div>
+        <div class="warning" id="aspectWarning" hidden>截圖比例與螢幕不同。請確認橫直向和亮起區域尺寸，換機後若按鈕有移位，請重新上傳全螢幕截圖。</div>
+      </section>
+
+      <section class="panel tools">
+        <div class="tools-title">
+          <h2>孔位配置</h2>
+          <div class="row">
+            <button id="autoDetectBtn" hidden>重新辨識</button>
+            <button id="gridBtn">建立格線</button>
+            <button id="undoBtn">復原</button>
+            <button id="clearBtn" class="danger">清空</button>
+          </div>
+        </div>
+        <div class="edit-row">
+          <div class="tool-grid">
+            <button id="drawModeBtn">＋ 新增</button>
+            <button id="selectModeBtn">調整</button>
+            <button id="deleteModeBtn" class="danger">刪除</button>
+          </div>
+          <span id="selectedLabel">—</span>
+          <div class="size-edit">
+            <input aria-label="孔寬 mm" id="holeWidthInput" type="number" min="1" step="0.1" disabled> ×
+            <input aria-label="孔高 mm" id="holeHeightInput" type="number" min="1" step="0.1" disabled> mm
+            <button id="smallerBtn" disabled title="縮小 0.5 mm">−</button>
+            <button id="largerBtn" disabled title="放大 0.5 mm">＋</button>
+          </div>
+        </div>
+        <p id="toolHint"></p>
+      </section>
+    </div>
+  </main>
+  <dialog id="gridDialog">
+    <form id="gridForm">
+      <h2>建立規則格線</h2>
+      <p>依螢幕亮起範圍平均分配。建立後會取代原有孔位，可以復原。</p>
+      <div class="pair">
+        <label>欄數<input id="columns" type="number" min="1" max="24" value="4" required></label>
+        <label>列數<input id="rows" type="number" min="1" max="24" value="3" required></label>
+        <label>邊距 mm<input id="margin" type="number" min="0.5" max="500" step="any" value="6" required></label>
+        <label>孔間距 mm<input id="gap" type="number" min="0.5" max="500" step="any" value="5" required></label>
+      </div>
+      <p id="gridError" role="alert"></p>
+      <div class="actions"><button type="button" id="cancelGrid">取消</button><button class="primary">套用格線</button></div>
+    </form>
+  </dialog>
+  <script src="/static/viewer.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
