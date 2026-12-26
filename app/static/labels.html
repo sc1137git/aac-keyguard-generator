@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AAC 導引板配對標籤</title>
+  <style>
+    * {box-sizing:border-box}
+    :root {font:15px/1.55 system-ui,"PingFang TC","Microsoft JhengHei",sans-serif;color:#183445;background:#edf4f5}
+    body {max-width:820px;margin:0 auto;padding:22px 14px}
+    h1 {font-size:22px;margin:0 0 8px}
+    p {font-size:14px;margin:8px 0 16px;color:#425e6b}
+    nav,header {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+    main {border:1px solid #d5e4e7;border-radius:14px;padding:22px;background:white}
+    nav {margin:0 0 16px}
+    button,input,select {font:inherit;border:1px solid #b9ccce;border-radius:7px;padding:7px 10px;color:inherit;background:white;min-width:0}
+    button {background:#076963;color:white;border-color:#076963;cursor:pointer;margin-left:auto}
+    #prefix {width:4em}
+    #index {font-weight:700;font-size:16px;color:#086660}
+    .line {display:grid;grid-template-columns:1fr 25mm 19mm;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid #e2eaea}
+    .line>span {font-size:13px;text-align:center;font-weight:600;color:#36586a}
+    .line label {display:flex;gap:10px;align-items:center;min-width:0}
+    .line b {min-width:3em}
+    .line input {flex:1;width:100%}
+    .decal {display:grid;place-items:center;color:#112e39;line-height:1;margin:auto;white-space:nowrap;overflow:hidden;border:.15mm dashed #43616c;font-weight:700}
+    .rack {width:21mm;height:10mm;font-size:3.35mm}
+    .board {width:12mm;height:5mm;font-size:3.1mm}
+    footer {margin-top:20px}
+    #scale {width:50mm;height:2.5mm;border-inline:.3mm solid;border-bottom:.3mm solid;margin:0 0 6px}
+    small {color:#315160}
+    @media screen and (max-width:530px) {
+      body {padding:10px 6px} main {padding:10px}
+      .line {grid-template-columns:1fr 22mm 14mm;gap:4px}
+      .line label {flex-wrap:wrap;gap:4px}
+      .line b {min-width:1.6em}
+      .line input {flex-basis:80px;padding:6px}
+      h1 {font-size:20px}
+      .line>span {font-size:12px}
+    }
+    @page {size:A4;margin:14mm 16mm}
+    @media print {
+      :root {background:white;color:black}
+      nav,.screen {display:none}
+      body,main {border:0;margin:0;padding:0;max-width:none}
+      h1 {font-size:17pt}
+      .line {grid-template-columns:1fr 32mm 28mm;gap:4mm;padding:0;min-height:17mm;break-inside:avoid}
+      .line input {border:0;border-bottom:.2mm solid #888;border-radius:0}
+      .line input::placeholder {color:transparent}
+      #index,.line>span,p,.decal,small {color:black}
+      .line label {padding-right:5mm;border-right:.2mm dashed #aaa}
+    }
+  </style>
+</head>
+<body>
+  <h1>導引板配對標籤</h1>
+  <p class="screen">填入版面簡稱，每格最多 5 個字。若有多座架子，可分別用 A、B 等代號。名稱只留在此頁，關閉後不會儲存。</p>
+  <nav>
+    <label>格數 <select id="slots"><option>4</option><option selected>6</option><option>9</option></select></label>
+    <label>架號 <input id="prefix" maxlength="1" pattern="[A-Za-z0-9]?" placeholder="選填" autocomplete="off"></label>
+    <button type="button" id="print">列印或存成 PDF</button>
+  </nav>
+  <main>
+    <header><span id="index"></span></header>
+    <p>留存左邊的對照表。沿虛線剪下標籤，名稱貼在架子刻號下方，編號貼在對應導引板上緣的平面處。避開孔位、擋片與入槽邊。</p>
+    <div class="line"><b>編號與版面</b><span>貼在架上</span><span>貼在板上</span></div>
+    <div id="names"></div>
+    <footer>
+      <div id="scale"></div>
+      <small>上方兩端相距 50 mm。請用 A4 原尺寸 100% 列印，關閉頁首頁尾並用尺核對。<br>架上標籤 21 × 10 mm　板上標籤 12 × 5 mm</small>
+    </footer>
+  </main>
+  <script>
+    const el = id => document.getElementById(id);
+    const select = el('slots'), prefix = el('prefix'), fields = [];
+    const slots = new URLSearchParams(location.search).get('slots');
+    if (['4','6','9'].includes(slots)) select.value = slots;
+    for (let n = 1; n <= 9; n++) {
+      const row = document.createElement('div');
+      row.className = 'line';
+      row.innerHTML = '<label><b></b><input maxlength="5" autocomplete="off"></label><div class="decal rack"></div><div class="decal board"></div>';
+      const field = row.querySelector('input');
+      field.placeholder = n === 1 ? '例　清潔用品' : n === 2 ? '例　日常需求' : '';
+      field.oninput = () => row.querySelector('.rack').textContent = field.value;
+      fields.push(row);
+    }
+    function update() {
+      const count = Number(select.value);
+      const letter = prefix.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0,1);
+      prefix.value = letter;
+      el('index').textContent = (letter ? letter + ' 架 · ' : '') + count + ' 格收納架';
+      el('names').replaceChildren(...fields.slice(0,count));
+      fields.forEach((row,i) => {
+        const code = letter + (i+1);
+        row.querySelector('b').textContent = row.querySelector('.board').textContent = code;
+        row.querySelector('input').setAttribute('aria-label', code + ' 版面名稱');
+      });
+    }
+    select.onchange = prefix.oninput = update;
+    el('print').onclick = () => window.print();
+    update();
+  </script>
+</body>
+</html>
